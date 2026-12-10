@@ -28,7 +28,7 @@
         },
         {
           "symbol": "USDC",
-          "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+          "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
           "decimals": 6,
           "ltv": "7500",
           "liquidationThreshold": "7800",
@@ -65,7 +65,7 @@
         },
         {
           "symbol": "USDC",
-          "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+          "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
           "decimals": 6,
           "ltv": "7500",
           "liquidationThreshold": "7800",
@@ -102,7 +102,7 @@
         },
         {
           "symbol": "USDC",
-          "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+          "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
           "decimals": 6,
           "ltv": "7500",
           "liquidationThreshold": "7800",
@@ -139,7 +139,7 @@
         },
         {
           "symbol": "USDC",
-          "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+          "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
           "decimals": 6,
           "ltv": "7500",
           "liquidationThreshold": "7800",
