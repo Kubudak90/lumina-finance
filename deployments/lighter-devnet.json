@@ -46,7 +46,7 @@
       "codehash": null
     },
     "USDC": {
-      "address": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+      "address": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
       "decimals": 6,
       "codehash": null
     }
@@ -436,7 +436,7 @@
       },
       {
         "symbol": "USDC",
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
         "aToken": null,
         "variableDebtToken": null,
         "priceSource": null,
@@ -464,7 +464,7 @@
       {
         "name": "USDC/WETH",
         "pair": null,
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
         "collateral": "0x660000000000000000000000000000000000000c",
         "maxLtvBps": 7500,
         "cleanLiquidationFeeBps": 500,
@@ -477,7 +477,7 @@
         "name": "WETH/USDC",
         "pair": null,
         "asset": "0x660000000000000000000000000000000000000c",
-        "collateral": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "collateral": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
         "maxLtvBps": 7500,
         "cleanLiquidationFeeBps": 500,
         "protocolLiquidationFeeShareBps": 1000,
@@ -510,7 +510,7 @@
     "fixedSources": [
       {
         "address": null,
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
         "symbol": "USD",
         "price8": "100000000"
       }
@@ -518,13 +518,13 @@
     "dualOracles": [
       {
         "address": null,
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "asset": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a",
         "collateral": "0x660000000000000000000000000000000000000c"
       },
       {
         "address": null,
         "asset": "0x660000000000000000000000000000000000000c",
-        "collateral": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B"
+        "collateral": "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a"
       }
     ]
   },
