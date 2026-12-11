@@ -1,4 +1,6 @@
-import manifestJson from "../../deployments/lighter-devnet.json";
+// The template, not lighter-devnet.json: the published file is no longer a template after the first
+// publication, and every deployed fixture starts from the pristine template.
+import manifestJson from "../../deployments/lighter-devnet.template.json";
 import { toChecksumAddress, type SignerSet } from "../../deployments/index.mjs";
 import type { LuminaDeployment } from "../../lib/deployments";
 
