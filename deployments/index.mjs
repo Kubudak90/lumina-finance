@@ -1,14 +1,18 @@
 // Lumina deployment manifest loader and validator.
 //
-// The single way scripts, bots and the frontend read `deployments/<env>.json`.
+// The single way scripts, bots and the frontend read `deployments/<env>.json` (the published
+// manifest), `deployments/<env>.template.json` (the pristine template) and
+// `deployments/<env>.inputs.json` (the operator inputs of the live deploy).
 // Dependency-free ESM. It never imports a Node built-in at module load, so a bundler can include it
 // in browser code: there, pass an already-imported manifest as `data`. Reading files needs
 // Node >= 20.16 (`process.getBuiltinModule`).
 //
 //   import { loadManifest } from "../deployments/index.mjs";
 //   const m = loadManifest({ env: "lighter-devnet" });            // strict: complete, deployed
-//   const t = loadManifest({ chainId: 19529, strict: false });    // also accepts the template
+//   const t = loadManifest({ chainId: 19529, strict: false });    // also accepts a template
 //   const f = loadManifest({ chainId: 19529, data: importedJson }); // no file access
+//   const p = loadTemplate({ env: "lighter-devnet" });            // pristine template, nothing filled
+//   const i = loadInputs({ env: "lighter-devnet" });              // operator inputs, every one set
 //
 // The schema is documented in deployments/README.md.
 
@@ -29,9 +33,10 @@ const LIGHTER_DEVNET_LAYOUT = deepFreeze({
   compromisedKeccak: "0x0e9b2f63fed9bac36dab993082cd8c4b6e22f5f99b533480ee3817c23871bc14",
   // Allowed signer sets for `status: "deployed"` manifests (audit-fixes-v1 F6). `live` is the
   // committed launch keyset; `harness` is the Anvil test keyset (harness/deploy/lib/accounts.mjs).
+  // The live deployer is the operator's test wallet (lighter-devnet-live-v1 spec 3, 2026-12-11).
   signerSets: {
     live: {
-      deployer: "0x8B524a320Bf6e6BEAa793fa34ACB5EC3b2f23cE8",
+      deployer: "0xed37B7fc534Cc93D4195b4F11ADc5C14237cd287",
       safeOwners: [
         "0x8ebE0590F24D8b89E887aE2f21008dD1efbe4C37",
         "0xF244919d74392A625f295e280ab90c54B11B4012",
@@ -60,6 +65,19 @@ const LIGHTER_DEVNET_LAYOUT = deepFreeze({
   coreSource: { asset: "WETH", marketId: 0 }, // WETH priced by the ETH perp index, Core market 0
   fixedSource: { asset: "USDC", price8: "100000000" }, // USDC = $1.00
   proxies: ["pool", "poolConfigurator"], // plus every aToken / variableDebtToken (markets.core)
+  // Every contract entry the deploy fills, by manifest key (the keys harness/deploy and the forge
+  // scripts write). validateTemplate requires each in the template with address and codehash null:
+  // a template that drops one would give a working manifest the deploy cannot complete.
+  contracts: [
+    "poolAddressesProvider", "aclManager", "pool", "poolConfigurator", "aaveOracle", "poolDataProvider", "reserveInterestRateStrategy", "executor",
+    "aTokenWETH", "variableDebtTokenWETH", "aTokenUSDC", "variableDebtTokenUSDC",
+    "borrowLogic", "bridgeLogic", "eModeLogic", "flashLoanLogic", "liquidationLogic", "poolLogic", "supplyLogic", "configuratorLogic",
+    "priceGuard", "ethPriceSource", "usdcPriceSource", "dualOracleUsdcWeth", "dualOracleWethUsdc",
+    "isolatedTimelock", "isolatedWhitelist", "isolatedRegistry", "isolatedDeployer", "isolatedRateCalculator", "pairUsdcWeth", "pairWethUsdc",
+  ],
+  // The reserve tokens among them: EIP-1967 proxies like `proxies`, so the template also carries their
+  // implementation's address and codehash.
+  reserveTokens: ["aTokenWETH", "variableDebtTokenWETH", "aTokenUSDC", "variableDebtTokenUSDC"],
   // Libraries linked into each implementation (Aave v3.2 PoolInstance / PoolConfiguratorInstance).
   implementationLibraries: {
     pool: ["BorrowLogic", "BridgeLogic", "EModeLogic", "FlashLoanLogic", "LiquidationLogic", "PoolLogic", "SupplyLogic"].map(
@@ -170,7 +188,7 @@ export function resolveSignerSet(option) {
   const envVal = globalThis.process?.env?.LUMINA_SIGNER_SET;
   const chosen = option ?? (envVal ? envVal : "live");
   if (typeof chosen !== "string" || !SIGNER_SETS.includes(chosen)) {
-    throw new ManifestError(`unknown signerSet ${JSON.stringify(chosen)} (allowed: ${SIGNER_SETS.join(", ")})`);
+    throw new ManifestError(`unknown signerSet ${shown(chosen)} (allowed: ${SIGNER_SETS.join(", ")})`);
   }
   return chosen;
 }
@@ -190,23 +208,53 @@ export function loadManifest(options = {}) {
   const { env, chainId, path, data, strict = true, signerSet } = options;
   const resolved = resolveEnvironment(env, chainId);
   const chosenSignerSet = resolveSignerSet(signerSet);
-  let manifest;
-  if (data !== undefined) {
-    manifest = typeof data === "string" ? parseJson(data, "data") : structuredClone(data);
-  } else {
-    const file = path ?? new URL(`./${resolved.env}.json`, import.meta.url);
-    manifest = parseJson(readText(file), String(file));
-  }
+  const manifest = readDocument({ data, path, name: `./${resolved.env}.json`, what: "manifest", caller: "loadManifest" });
   validateManifest(manifest, { strict, env: resolved.env, chainId: resolved.chainId, signerSet: chosenSignerSet });
   return deepFreeze(manifest);
 }
 
-function resolveEnvironment(env, chainId) {
+/**
+ * Load the pristine template of one environment, `deployments/<env>.template.json`: the starting
+ * point of every working manifest (harness and live deploy). Validated by validateTemplate.
+ * @param {{env?: string, chainId?: number, path?: string|URL, data?: object|string}} [options] as for loadManifest
+ * @returns {object} the validated template, deep-frozen
+ */
+export function loadTemplate(options = {}) {
+  const { env, chainId, path, data } = options;
+  const resolved = resolveEnvironment(env, chainId, "loadTemplate");
+  const template = readDocument({ data, path, name: `./${resolved.env}.template.json`, what: "template", caller: "loadTemplate" });
+  validateTemplate(template, { env: resolved.env, chainId: resolved.chainId });
+  return deepFreeze(template);
+}
+
+/**
+ * Load the operator inputs of one environment, `deployments/<env>.inputs.json` (lighter-devnet-live-v1
+ * spec 4.4): what the live deploy writes into the template besides the deployment itself. A missing
+ * file or a missing, null, unknown, mistyped or non-positive input is refused. Validated by validateInputs.
+ * @param {{env?: string, chainId?: number, path?: string|URL, data?: object|string}} [options] as for loadManifest
+ * @returns {object} the validated inputs, deep-frozen
+ */
+export function loadInputs(options = {}) {
+  const { env, chainId, path, data } = options;
+  const resolved = resolveEnvironment(env, chainId, "loadInputs");
+  const inputs = readDocument({ data, path, name: `./${resolved.env}.inputs.json`, what: "inputs file", caller: "loadInputs" });
+  validateInputs(inputs, { env: resolved.env, chainId: resolved.chainId });
+  return deepFreeze(inputs);
+}
+
+/** `data` (object, cloned, or JSON text), else the file at `path`, else `name` next to this module. */
+function readDocument({ data, path, name, what, caller }) {
+  if (data !== undefined) return typeof data === "string" ? parseJson(data, "data") : structuredClone(data);
+  const file = path ?? new URL(name, import.meta.url);
+  return parseJson(readText(file, what, caller), String(file));
+}
+
+function resolveEnvironment(env, chainId, caller = "loadManifest") {
   if (env === undefined && chainId === undefined) {
-    throw new ManifestError("loadManifest: pass `env` or `chainId`");
+    throw new ManifestError(`${caller}: pass \`env\` or \`chainId\``);
   }
   if (chainId !== undefined && !Number.isSafeInteger(chainId)) {
-    throw new ManifestError(`loadManifest: chainId must be an integer, got ${JSON.stringify(chainId)}`);
+    throw new ManifestError(`${caller}: chainId must be an integer, got ${kindOf(chainId)}`);
   }
   if (env !== undefined) {
     if (ARCHIVED_ENVIRONMENTS[env]) {
@@ -230,15 +278,15 @@ function resolveEnvironment(env, chainId) {
   throw new ManifestError(`no active manifest for chain ${chainId}`);
 }
 
-function readText(file) {
+function readText(file, what = "manifest", caller = "loadManifest") {
   const fs = globalThis.process?.getBuiltinModule?.("node:fs");
   if (!fs) {
-    throw new ManifestError("loadManifest: reading files needs Node >= 20.16; pass the manifest as `data`");
+    throw new ManifestError(`${caller}: reading files needs Node >= 20.16; pass the ${what} as \`data\``);
   }
   try {
     return fs.readFileSync(file, "utf8");
   } catch (err) {
-    throw new ManifestError(`cannot read manifest ${file}: ${err.message}`);
+    throw new ManifestError(`cannot read ${what} ${file}: ${err.message}`);
   }
 }
 
@@ -278,14 +326,14 @@ export function validateManifest(manifest, options = {}) {
   if (!isPlainObject(manifest)) throw new ManifestError("manifest must be a JSON object");
   if (manifest.archived !== undefined && manifest.archived !== false) {
     throw new ManifestError(
-      `manifest "${manifest.environment ?? "?"}" is archived${manifest.archivedReason ? ` (${manifest.archivedReason})` : ""}; archived manifests are never loaded`,
+      `manifest "${envLabel(manifest.environment)}" is archived${manifest.archivedReason ? ` (${manifest.archivedReason})` : ""}; archived manifests are never loaded`,
     );
   }
   if (env !== undefined && manifest.environment !== env) {
-    throw new ManifestError(`manifest environment is ${JSON.stringify(manifest.environment)}, expected "${env}"`);
+    throw new ManifestError(`manifest environment is ${shown(manifest.environment)}, expected "${env}"`);
   }
   if (chainId !== undefined && manifest.chainId !== chainId) {
-    throw new ManifestError(`manifest chainId is ${JSON.stringify(manifest.chainId)}, expected ${chainId}`);
+    throw new ManifestError(`manifest chainId is ${shown(manifest.chainId)}, expected ${chainId}`);
   }
 
   const v = new Validator();
@@ -295,12 +343,12 @@ export function validateManifest(manifest, options = {}) {
   } else if (manifest.status === "deployed") {
     v.complete = true;
   } else {
-    v.err("status", `must be "template" or "deployed", got ${JSON.stringify(manifest.status)}`);
+    v.err("status", `must be "template" or "deployed", got ${shown(manifest.status)}`);
     v.complete = strict;
   }
   checkManifest(v, manifest, chosenSignerSet);
   if (v.errors.length) {
-    throw new ManifestError(`invalid manifest "${manifest.environment ?? "?"}"`, v.errors);
+    throw new ManifestError(`invalid manifest "${envLabel(manifest.environment)}"`, v.errors);
   }
   return manifest;
 }
@@ -333,9 +381,11 @@ const TOP_LEVEL_KEYS = new Set([
 ]);
 
 class Validator {
-  constructor() {
+  /** @param {string} [nullMessage] the error for a null where `complete` requires a value */
+  constructor(nullMessage = "is null (a deployed manifest must set it)") {
     this.errors = [];
     this.complete = true;
+    this.nullMessage = nullMessage;
   }
 
   err(path, message) {
@@ -346,7 +396,7 @@ class Validator {
   present(path, value) {
     if (value === null || value === undefined) {
       if (value === undefined) this.err(path, "is missing");
-      else if (this.complete) this.err(path, "is null (a deployed manifest must set it)");
+      else if (this.complete) this.err(path, this.nullMessage);
       return false;
     }
     return true;
@@ -373,10 +423,16 @@ class Validator {
     return true;
   }
 
+  // Type diagnostics name the path and the expected type, never the value: a string may carry a
+  // secret (an RPC or explorer URL with an API key) and JSON.stringify throws on a BigInt.
   string(path, value, re, hint) {
     if (!this.present(path, value)) return null;
-    if (typeof value !== "string" || (re && !re.test(value))) {
-      this.err(path, `must be ${hint ?? "a string"}, got ${JSON.stringify(value)}`);
+    if (typeof value !== "string") {
+      this.err(path, `must be ${hint ?? "a string"}, got ${kindOf(value)}`);
+      return null;
+    }
+    if (re && !re.test(value)) {
+      this.err(path, `must be ${hint ?? "a string"}`);
       return null;
     }
     return value;
@@ -385,7 +441,7 @@ class Validator {
   integer(path, value, min, max) {
     if (!this.present(path, value)) return null;
     if (!Number.isSafeInteger(value) || value < min || value > max) {
-      this.err(path, `must be an integer in [${min}, ${max}], got ${JSON.stringify(value)}`);
+      this.err(path, `must be an integer in [${min}, ${max}]${typeof value === "number" ? "" : `, got ${kindOf(value)}`}`);
       return null;
     }
     return value;
@@ -394,7 +450,7 @@ class Validator {
   bool(path, value) {
     if (!this.present(path, value)) return null;
     if (typeof value !== "boolean") {
-      this.err(path, `must be a boolean, got ${JSON.stringify(value)}`);
+      this.err(path, `must be a boolean, got ${kindOf(value)}`);
       return null;
     }
     return value;
@@ -417,7 +473,7 @@ class Validator {
   address(path, value) {
     if (!this.present(path, value)) return null;
     if (typeof value !== "string" || !ADDRESS_RE.test(value)) {
-      this.err(path, `must be a 0x-prefixed 20-byte address, got ${JSON.stringify(value)}`);
+      this.err(path, `must be a 0x-prefixed 20-byte address${typeof value === "string" ? "" : `, got ${kindOf(value)}`}`);
       return null;
     }
     if (value.toLowerCase() === ZERO_ADDRESS) {
@@ -461,21 +517,21 @@ function checkManifest(v, m, signerSet) {
   }
   if (m.$schema !== undefined && typeof m.$schema !== "string") v.err("$schema", "must be a string");
   if (m.notes !== undefined && typeof m.notes !== "string") v.err("notes", "must be a string");
-  if (m.schemaVersion !== SCHEMA_VERSION) v.err("schemaVersion", `must be ${SCHEMA_VERSION}, got ${JSON.stringify(m.schemaVersion)}`);
+  if (m.schemaVersion !== SCHEMA_VERSION) v.err("schemaVersion", `must be ${SCHEMA_VERSION}, got ${shown(m.schemaVersion)}`);
   if (typeof m.environment !== "string" || !REPO_RE.test(m.environment)) {
-    v.err("environment", `must be a lowercase name, got ${JSON.stringify(m.environment)}`);
+    v.err("environment", `must be a lowercase name, got ${kindOf(m.environment)}`);
   }
-  if (!Number.isSafeInteger(m.chainId) || m.chainId <= 0) v.err("chainId", `must be a positive integer, got ${JSON.stringify(m.chainId)}`);
+  if (!Number.isSafeInteger(m.chainId) || m.chainId <= 0) v.err("chainId", `must be a positive integer, got ${shown(m.chainId)}`);
   const known = typeof m.environment === "string" ? ENVIRONMENTS[m.environment] : undefined;
   if (!known) {
-    v.err("environment", `${JSON.stringify(m.environment)} is not an active environment (known: ${Object.keys(ENVIRONMENTS).join(", ")})`);
+    v.err("environment", `${shown(m.environment)} is not an active environment (known: ${Object.keys(ENVIRONMENTS).join(", ")})`);
   } else if (Number.isSafeInteger(m.chainId) && m.chainId !== known.chainId) {
     v.err("chainId", `is ${m.chainId}; environment "${m.environment}" is chain ${known.chainId}`);
   }
 
   // rpcEnv names an environment variable; the URL (which may carry an API key) never lives here.
   if (typeof m.rpcEnv !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/.test(m.rpcEnv)) {
-    v.err("rpcEnv", `must be an environment variable name (A-Z, 0-9, _), never a URL; got ${JSON.stringify(m.rpcEnv)}`);
+    v.err("rpcEnv", `must be an environment variable name (A-Z, 0-9, _), never a URL${typeof m.rpcEnv === "string" ? "" : `; got ${kindOf(m.rpcEnv)}`}`);
   }
   if (v.object("nativeCurrency", m.nativeCurrency, ["name", "symbol", "decimals"])) {
     v.string("nativeCurrency.name", m.nativeCurrency.name, /^.{1,64}$/, "a non-empty string");
@@ -598,7 +654,8 @@ function checkManifest(v, m, signerSet) {
     const k = lower(impl.address);
     if (contractAddresses.has(k)) v.err(`${path}.address`, `equals contracts.${contractAddresses.get(k)}`);
     if (assetAddresses.has(k)) v.err(`${path}.address`, "equals an asset address");
-    const id = JSON.stringify([impl.artifact?.repo, impl.artifact?.path, impl.artifact?.contractName, impl.codehash]);
+    // A comparison key only; the replacer keeps a (wrongly typed) BigInt from throwing.
+    const id = JSON.stringify([impl.artifact?.repo, impl.artifact?.path, impl.artifact?.contractName, impl.codehash], (_, x) => (typeof x === "bigint" ? `${x}n` : x));
     const prev = implSeen.get(k);
     if (prev && prev.id !== id) v.err(`${path}`, `shares its address with ${prev.path} but not its artifact/codehash`);
     else if (!prev) implSeen.set(k, { path, id });
@@ -1283,16 +1340,28 @@ function checkLibraries(v, path, libraries, refs) {
   }
 }
 
-function checkHttpsUrl(v, path, value) {
+/**
+ * An https URL without userinfo, query or fragment: an API key would sit in one of those. The
+ * messages name the field and the rule, never the value, which may carry exactly such a key.
+ */
+function checkHttpsUrl(v, path, value, hint = "an https URL or null") {
+  if (typeof value !== "string") {
+    // new URL() would stringify an array or object: ["https://a.b"] must not pass for a URL.
+    v.err(path, `must be ${hint}, got ${kindOf(value)}`);
+    return;
+  }
   let url;
   try {
     url = new URL(value);
   } catch {
-    v.err(path, `must be an https URL or null, got ${JSON.stringify(value)}`);
+    v.err(path, `must be ${hint}; the value is not a parsable URL`);
     return;
   }
   if (url.protocol !== "https:") v.err(path, "must use https");
-  if (url.username || url.password || url.search) v.err(path, "must not carry credentials or a query string");
+  if (url.username !== "" || url.password !== "") v.err(path, "must not carry userinfo (credentials)");
+  // An empty "?" or "#" parses to an empty search / hash; the href still shows it.
+  if (url.search !== "" || url.href.split("#")[0].includes("?")) v.err(path, "must not carry a query string");
+  if (url.hash !== "" || url.href.includes("#")) v.err(path, "must not carry a fragment");
 }
 
 /** Yields [path, value] for every string in the manifest. */
@@ -1314,6 +1383,318 @@ function lower(value) {
   return String(value).toLowerCase();
 }
 
+/**
+ * The type of a rejected value, for a diagnostic that must not serialise it: a string may carry a
+ * secret (an API key in a URL) and JSON.stringify throws on a BigInt.
+ */
+function kindOf(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  const type = typeof value;
+  if (type === "object") return "an object";
+  if (type === "undefined") return "nothing";
+  return `a ${type}`; // a string, a number, a bigint, a boolean, a function, a symbol
+}
+
+/**
+ * An identity value (environment, chain id, status, schema version) as a diagnostic shows it: a safe
+ * integer or a plain lowercase name verbatim (neither can hold a secret), anything else by its type.
+ */
+function shown(value) {
+  if (Number.isSafeInteger(value)) return String(value);
+  if (typeof value === "string" && REPO_RE.test(value)) return JSON.stringify(value);
+  return kindOf(value);
+}
+
+/** The environment name for an error header: a plain lowercase name, else "?". */
+function envLabel(value) {
+  return typeof value === "string" && REPO_RE.test(value) ? value : "?";
+}
+
+// ------------------------------------------------------------------------------------------------
+// Template and operator inputs (lighter-devnet-live-v1 spec 4.4)
+// ------------------------------------------------------------------------------------------------
+
+/** JSON paths of every null in `value` (`a.b[0].c`), in document order. */
+export function nullPaths(value, path = "") {
+  if (value === null) return [path];
+  if (Array.isArray(value)) return value.flatMap((v, i) => nullPaths(v, `${path}[${i}]`));
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([k, v]) => nullPaths(v, path ? `${path}.${k}` : k));
+  }
+  return [];
+}
+
+/** Yields [path, value] for every leaf (anything but an object or array) of `value`, nulls included. */
+function* leaves(value, path = "") {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) yield* leaves(value[i], `${path}[${i}]`);
+  } else if (isPlainObject(value)) {
+    for (const [k, child] of Object.entries(value)) yield* leaves(child, path ? `${path}.${k}` : k);
+  } else {
+    yield [path, value];
+  }
+}
+
+// Fields a deployment fills: addresses, code hashes, linked libraries, the deployment block, source
+// commits, the Safe, reserve tokens and caps, and every role holder. A template carries none of them,
+// so the next devnet reset never starts from stale deployment records.
+const DEPLOYMENT_FIELDS = Object.freeze([
+  /^deploymentBlock$/,
+  /^sourceCommits\.[^.]+$/,
+  /^safe\.(address|singleton|fallbackHandler)$/,
+  /^assets\.[^.]+\.codehash$/,
+  /^contracts\.[^.]+\.(implementation\.)?(address|codehash)$/,
+  /^contracts\.[^.]+\.(implementation\.)?libraries\..+$/, // keys are "<path>.sol:<Name>"
+  /^markets\.core\[\d+\]\.(aToken|variableDebtToken|priceSource|supplyCap|borrowCap)$/,
+  /^markets\.isolated\[\d+\]\.pair$/,
+  /^oracle\.(coreSources|fixedSources|dualOracles)\[\d+\]\.address$/,
+  new RegExp(`^roles\\.core\\.(${CORE_ROLE_FIELDS.join("|")})$`),
+  /^roles\.core\.acl\.[A-Z_]+\[\d+\]$/,
+  /^roles\.guard\.guardian$/,
+  new RegExp(`^roles\\.isolated\\.(${ISOLATED_ROLE_FIELDS.join("|")})$`),
+]);
+// Fields the operator inputs fill (<env>.inputs.json). The template leaves them null too: the inputs
+// file is their only source.
+const INPUT_FIELDS = Object.freeze([
+  /^explorer$/,
+  /^oracle\.coreSources\[\d+\]\.(priceDecimals|minPrice8|maxPrice8)$/,
+  /^markets\.core\[\d+\]\.seedAmount$/,
+  /^markets\.isolated\[\d+\]\.(seedAmount|depositLimit|borrowLimit)$/,
+]);
+
+const DEPLOYMENT_FIELD = "a deployment field";
+const INPUT_FIELD = "an operator input, set in the inputs file";
+
+function templateFieldKind(path) {
+  if (DEPLOYMENT_FIELDS.some((re) => re.test(path))) return DEPLOYMENT_FIELD;
+  if (INPUT_FIELDS.some((re) => re.test(path))) return INPUT_FIELD;
+  return null;
+}
+
+/**
+ * The six role addresses of `manifest` (deployer, the Safe owners in order, keeper, liquidator) that
+ * differ from signer set `signerSet` of environment `env` (default: the manifest's), one message each;
+ * [] when all six match. Addresses compare case-insensitively.
+ * @param {object} manifest
+ * @param {"live"|"harness"} signerSet
+ * @param {string} [env]
+ * @returns {string[]}
+ */
+export function signerSetMismatches(manifest, signerSet, env = manifest?.environment) {
+  const want = ENVIRONMENTS[env]?.layout?.signerSets?.[signerSet];
+  if (!want) throw new ManifestError(`no signer set ${shown(signerSet)} for environment ${shown(env)}`);
+  const m = isPlainObject(manifest) ? manifest : {};
+  const owners = Array.isArray(m.safe?.owners) ? m.safe.owners : [];
+  const show = (a) => (a === undefined || a === null ? "unset" : typeof a === "string" && ADDRESS_RE.test(a) ? a : kindOf(a));
+  const roles = [
+    ["deployer", m.deployer, want.deployer],
+    ...want.safeOwners.map((address, i) => [`safe.owners[${i}]`, owners[i], address]),
+    ["bots.keeper", m.bots?.keeper, want.keeper],
+    ["bots.liquidator", m.bots?.liquidator, want.liquidator],
+  ];
+  const out = roles
+    .filter(([, have, expected]) => typeof have !== "string" || have.toLowerCase() !== expected.toLowerCase())
+    .map(([path, have, expected]) => `${path} is ${show(have)}; the "${signerSet}" signer set has ${expected}`);
+  if (owners.length !== want.safeOwners.length) {
+    out.push(`safe.owners has ${owners.length} entries; the "${signerSet}" signer set has ${want.safeOwners.length}`);
+  }
+  return out;
+}
+
+/**
+ * Every field a template of `layout` carries as null, as [keys, kind]: what the deploy and the operator
+ * inputs fill. Derived from the layout (contract keys, markets, sources, roles), not from the template
+ * itself, so a template that drops a field or a whole entry is refused rather than passing for lack of
+ * a null. Markets and sources are found by symbol, name, market id or asset; one that is not there is
+ * already a layout error.
+ */
+function* templateSlots(m, layout) {
+  const D = DEPLOYMENT_FIELD;
+  const I = INPUT_FIELD;
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  const eq = (a, b) => typeof a === "string" && typeof b === "string" && lower(a) === lower(b);
+  yield [["explorer"], I];
+  yield [["deploymentBlock"], D];
+  for (const f of ["address", "singleton", "fallbackHandler"]) yield [["safe", f], D];
+  for (const symbol of Object.keys(layout.assets)) yield [["assets", symbol, "codehash"], D];
+  // One source commit per repo an artifact comes from.
+  const repos = new Set();
+  for (const entry of Object.values(isPlainObject(m.contracts) ? m.contracts : {})) {
+    for (const artifact of [entry?.artifact, entry?.implementation?.artifact]) if (typeof artifact?.repo === "string") repos.add(artifact.repo);
+  }
+  for (const repo of repos) yield [["sourceCommits", repo], D];
+  for (const key of layout.contracts) for (const f of ["address", "codehash"]) yield [["contracts", key, f], D];
+  for (const key of [...layout.proxies, ...layout.reserveTokens]) for (const f of ["address", "codehash"]) yield [["contracts", key, "implementation", f], D];
+  for (const [key, refs] of Object.entries(layout.implementationLibraries)) {
+    for (const ref of refs) yield [["contracts", key, "implementation", "libraries", ref], D];
+  }
+  const markets = isPlainObject(m.markets) ? m.markets : {};
+  for (const symbol of layout.coreMarkets) {
+    const i = arr(markets.core).findIndex((mk) => mk?.symbol === symbol);
+    if (i < 0) continue;
+    for (const f of ["aToken", "variableDebtToken", "priceSource", "supplyCap", "borrowCap"]) yield [["markets", "core", i, f], D];
+    yield [["markets", "core", i, "seedAmount"], I];
+  }
+  for (const name of layout.isolatedMarkets) {
+    const i = arr(markets.isolated).findIndex((mk) => mk?.name === name);
+    if (i < 0) continue;
+    yield [["markets", "isolated", i, "pair"], D];
+    for (const f of ["seedAmount", "depositLimit", "borrowLimit"]) yield [["markets", "isolated", i, f], I];
+  }
+  const oracle = isPlainObject(m.oracle) ? m.oracle : {};
+  const core = arr(oracle.coreSources).findIndex((src) => src?.marketId === layout.coreSource.marketId);
+  if (core >= 0) {
+    yield [["oracle", "coreSources", core, "address"], D];
+    for (const f of ["priceDecimals", "minPrice8", "maxPrice8"]) yield [["oracle", "coreSources", core, f], I];
+  }
+  const fixed = arr(oracle.fixedSources).findIndex((src) => eq(src?.asset, layout.assets[layout.fixedSource.asset].address));
+  if (fixed >= 0) yield [["oracle", "fixedSources", fixed, "address"], D];
+  for (const name of layout.isolatedMarkets) {
+    const [asset, collateral] = name.split("/").map((symbol) => layout.assets[symbol].address);
+    const i = arr(oracle.dualOracles).findIndex((d) => eq(d?.asset, asset) && eq(d?.collateral, collateral));
+    if (i >= 0) yield [["oracle", "dualOracles", i, "address"], D];
+  }
+  for (const f of CORE_ROLE_FIELDS) yield [["roles", "core", f], D];
+  yield [["roles", "guard", "guardian"], D];
+  for (const f of ISOLATED_ROLE_FIELDS) yield [["roles", "isolated", f], D];
+}
+
+const pathJoin = (path, key) => (typeof key === "number" ? `${path}[${key}]` : path ? `${path}.${key}` : key);
+
+/**
+ * Validate a pristine template (spec 4.4): a valid manifest with `status: "template"` and the "live"
+ * signer set, in which every deployment field and every operator input is present and null, and
+ * nothing else is null. Throws a ManifestError listing every problem; returns the object.
+ * @param {object} manifest
+ * @param {{env?: string, chainId?: number}} [options]
+ */
+export function validateTemplate(manifest, options = {}) {
+  const { env, chainId } = options;
+  if (!isPlainObject(manifest)) throw new ManifestError("template must be a JSON object");
+  const errors = [];
+  if (manifest.status !== "template") errors.push(`status must be "template" in a template file, got ${shown(manifest.status)}`);
+  try {
+    // validateManifest binds the signer set only to deployed manifests; the template's is checked below.
+    validateManifest(manifest, { strict: false, env, chainId, signerSet: "live" });
+  } catch (err) {
+    if (!(err instanceof ManifestError)) throw err;
+    errors.push(...err.errors);
+  }
+  if (manifest.observedRoles !== undefined) {
+    errors.push("observedRoles must be absent from a template (snapshot-roles records it on a deployed manifest)");
+  }
+  const layout = typeof manifest.environment === "string" ? ENVIRONMENTS[manifest.environment]?.layout : undefined;
+  // The template is where the live deploy's signers come from (createLiveManifest never takes them
+  // from anywhere else), so it must hold exactly the six live role addresses.
+  if (layout) errors.push(...signerSetMismatches(manifest, "live", manifest.environment));
+
+  const slots = new Set();
+  const reported = (path) => errors.some((e) => e.startsWith(`${path} is missing`));
+  for (const [keys, kind] of layout ? templateSlots(manifest, layout) : []) {
+    // Walk to the slot's parent; a missing container is reported once, at the container.
+    let parent = manifest;
+    let path = "";
+    for (const key of keys.slice(0, -1)) {
+      path = pathJoin(path, key);
+      const next = parent[key];
+      if (next === undefined && !reported(path)) errors.push(`${path} is missing; the template carries it with its deployment fields and operator inputs null`);
+      // A container of the wrong type is validateManifest's error.
+      parent = isPlainObject(next) || Array.isArray(next) ? next : undefined;
+      if (!parent) break;
+    }
+    if (!parent) continue;
+    path = pathJoin(path, keys.at(-1));
+    slots.add(path);
+    // The value at the path itself: an array or object holding a URL is no null.
+    const value = parent[keys.at(-1)];
+    if (value === undefined && !reported(path)) errors.push(`${path} is missing; the template carries it as null (${kind})`);
+    else if (value !== undefined && value !== null) errors.push(`${path} must be null in the template (${kind}), got ${kindOf(value)}`);
+  }
+  for (const [path, value] of leaves(manifest)) {
+    if (path === "observedRoles" || path.startsWith("observedRoles.") || slots.has(path)) continue;
+    const kind = templateFieldKind(path);
+    if (kind && value !== null) errors.push(`${path} must be null in the template (${kind}), got ${kindOf(value)}`);
+    // A null that neither the deploy nor the inputs fill would leave every working manifest incomplete.
+    if (!kind && value === null) errors.push(`${path} is null but is neither a deployment field nor an operator input; the template must set it`);
+  }
+  if (errors.length) throw new ManifestError(`invalid template "${envLabel(manifest.environment)}"`, errors);
+  return manifest;
+}
+
+const INPUT_KEYS = Object.freeze(["schemaVersion", "environment", "chainId", "notes", "explorer", "coreSources", "reserves", "pairs", "minDeployerEth"]);
+
+/**
+ * Validate operator inputs (spec 4.4). Every input is required and non-null; amounts are positive
+ * decimal strings in base units, bounded like the manifest fields they fill. Core sources are keyed
+ * by market id, reserves by symbol, pairs by name ("ASSET/COLLATERAL"); for a known environment the
+ * keys must be exactly its layout's. Throws a ManifestError naming each offending path; returns the object.
+ * @param {object} inputs
+ * @param {{env?: string, chainId?: number}} [options]
+ */
+export function validateInputs(inputs, options = {}) {
+  const { env, chainId } = options;
+  if (!isPlainObject(inputs)) throw new ManifestError("operator inputs must be a JSON object");
+  const v = new Validator("is null (every operator input must be set)");
+  for (const key of Object.keys(inputs)) {
+    if (!INPUT_KEYS.includes(key)) v.err(key, "is not a known field");
+  }
+  if (inputs.notes !== undefined && typeof inputs.notes !== "string") v.err("notes", "must be a string");
+  if (inputs.schemaVersion !== SCHEMA_VERSION) v.err("schemaVersion", `must be ${SCHEMA_VERSION}, got ${shown(inputs.schemaVersion)}`);
+  const known = typeof inputs.environment === "string" ? ENVIRONMENTS[inputs.environment] : undefined;
+  if (v.present("environment", inputs.environment)) {
+    if (env !== undefined && inputs.environment !== env) v.err("environment", `is ${shown(inputs.environment)}, expected "${env}"`);
+    else if (!known) v.err("environment", `${shown(inputs.environment)} is not an active environment (known: ${Object.keys(ENVIRONMENTS).join(", ")})`);
+  }
+  if (v.present("chainId", inputs.chainId)) {
+    if (!Number.isSafeInteger(inputs.chainId) || inputs.chainId <= 0) v.err("chainId", `must be a positive integer, got ${shown(inputs.chainId)}`);
+    else if (chainId !== undefined && inputs.chainId !== chainId) v.err("chainId", `is ${inputs.chainId}, expected ${chainId}`);
+    else if (known && inputs.chainId !== known.chainId) v.err("chainId", `is ${inputs.chainId}; environment "${inputs.environment}" is chain ${known.chainId}`);
+  }
+  if (v.present("explorer", inputs.explorer)) checkHttpsUrl(v, "explorer", inputs.explorer, "an https URL");
+  const positive = (path, value, max, typeName) => {
+    const s = v.uintString(path, value, max, typeName);
+    if (s === "0") v.err(path, "must be positive");
+    return s === "0" ? null : s;
+  };
+  positive("minDeployerEth", inputs.minDeployerEth, UINT256_MAX, "uint256 (wei)");
+
+  const layout = known?.layout;
+  /** One keyed section: every expected key present, no other key, each entry with exactly `fields`. */
+  const section = (name, value, expectedKeys, fields, check) => {
+    if (!v.present(name, value) || !v.object(name, value)) return;
+    if (expectedKeys) {
+      for (const key of expectedKeys) if (!Object.hasOwn(value, key)) v.err(`${name}.${key}`, "is missing");
+    }
+    for (const [key, entry] of Object.entries(value)) {
+      const p = `${name}.${key}`;
+      if (expectedKeys && !expectedKeys.includes(key)) {
+        v.err(p, `is not a known field (${name}: ${expectedKeys.join(", ")})`);
+        continue;
+      }
+      if (v.present(p, entry) && v.object(p, entry, fields)) check(p, entry);
+    }
+  };
+  section("coreSources", inputs.coreSources, layout && [String(layout.coreSource.marketId)], ["priceDecimals", "minPrice8", "maxPrice8"], (p, s) => {
+    v.integer(`${p}.priceDecimals`, s.priceDecimals, 0, 18);
+    // LighterCorePriceSource: 0 < minPrice <= maxPrice <= type(int256).max, 8 decimals.
+    const min = positive(`${p}.minPrice8`, s.minPrice8, INT256_MAX, "int256 (LighterCorePriceSource)");
+    const max = positive(`${p}.maxPrice8`, s.maxPrice8, INT256_MAX, "int256 (LighterCorePriceSource)");
+    if (min !== null && max !== null && BigInt(min) > BigInt(max)) v.err(p, "needs minPrice8 <= maxPrice8 (LighterCorePriceSource)");
+  });
+  section("reserves", inputs.reserves, layout?.coreMarkets, ["seedAmount"], (p, r) => {
+    positive(`${p}.seedAmount`, r.seedAmount, UINT128_MAX, "uint128 (Aave scaled balance)");
+  });
+  section("pairs", inputs.pairs, layout?.isolatedMarkets, ["seedAmount", "depositLimit", "borrowLimit"], (p, pair) => {
+    const seed = positive(`${p}.seedAmount`, pair.seedAmount, ISOLATED_MAX_SEED, "the pair seed (LightlendPairValidation.MAX_SEED_AMOUNT)");
+    const deposit = positive(`${p}.depositLimit`, pair.depositLimit, PAIR_MAX_LIMIT, "a bounded pair depositLimit (< type(uint256).max)");
+    positive(`${p}.borrowLimit`, pair.borrowLimit, PAIR_MAX_LIMIT, "a bounded pair borrowLimit (< type(uint256).max)");
+    if (seed !== null && deposit !== null && BigInt(deposit) < BigInt(seed)) v.err(p, "needs depositLimit >= seedAmount");
+  });
+  if (v.errors.length) throw new ManifestError(`invalid operator inputs "${envLabel(inputs.environment)}"`, v.errors);
+  return inputs;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Addresses and Keccak-256 (dependency-free)
 // ------------------------------------------------------------------------------------------------
@@ -1321,7 +1702,7 @@ function lower(value) {
 /** EIP-55 checksum of a 20-byte hex address (any case). Throws on malformed input. */
 export function toChecksumAddress(address) {
   if (typeof address !== "string" || !ADDRESS_RE.test(address)) {
-    throw new ManifestError(`not an address: ${JSON.stringify(address)}`);
+    throw new ManifestError(`not an address: ${typeof address === "string" ? JSON.stringify(address) : kindOf(address)}`);
   }
   const hex = address.slice(2).toLowerCase();
   const hash = keccak256Hex(new TextEncoder().encode(hex)).slice(2);

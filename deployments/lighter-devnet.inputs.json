@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "environment": "lighter-devnet",
+  "chainId": 19529,
+  "notes": "Operator inputs for the live devnet deploy (lighter-devnet-live-v1 spec 4.4); the working manifest is lighter-devnet.template.json plus these values. Amounts are base units as decimal strings (USDC 6 decimals, WETH 18, ETH in wei); prices have 8 decimals. ETH source: Core market 0 at 2 price decimals (Core API supported_price_decimals), bounds $100 to $100,000. Seeds: 25 USDC per USDC reserve and pair, 0.004 WETH per WETH reserve and pair (the funded balance). Pair limits: 150,000 / 75,000 USDC and 50 / 25 WETH. minDeployerEth: 0.0005 ETH kept above the outstanding WETH wrap for fees.",
+  "explorer": "https://evm-explorer.devnet.lighterevm.axiom.xyz",
+  "coreSources": {
+    "0": {
+      "priceDecimals": 2,
+      "minPrice8": "10000000000",
+      "maxPrice8": "10000000000000"
+    }
+  },
+  "reserves": {
+    "WETH": {
+      "seedAmount": "4000000000000000"
+    },
+    "USDC": {
+      "seedAmount": "25000000"
+    }
+  },
+  "pairs": {
+    "USDC/WETH": {
+      "seedAmount": "25000000",
+      "depositLimit": "150000000000",
+      "borrowLimit": "75000000000"
+    },
+    "WETH/USDC": {
+      "seedAmount": "4000000000000000",
+      "depositLimit": "50000000000000000000",
+      "borrowLimit": "25000000000000000000"
+    }
+  },
+  "minDeployerEth": "500000000000000"
+}

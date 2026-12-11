@@ -4,10 +4,18 @@ import {
   ENVIRONMENTS,
   ManifestError,
   SIGNER_SETS,
+  loadInputs,
   loadManifest,
+  loadTemplate,
+  nullPaths,
   resolveSignerSet,
+  signerSetMismatches,
+  validateInputs,
+  validateTemplate,
 } from "../deployments/index.mjs";
+import inputsJson from "../deployments/lighter-devnet.inputs.json";
 import manifestJson from "../deployments/lighter-devnet.json";
+import templateJson from "../deployments/lighter-devnet.template.json";
 import { buildDeployedManifest } from "../test/support/deployment";
 import {
   DEPLOYMENTS,
@@ -21,7 +29,10 @@ import {
 } from "./deployments";
 import { RPC_URL_ENV, luminaChain, makeLuminaChain } from "./chains";
 
-/** Template now; strict once the deploy scripts flip the manifest to "deployed". */
+/**
+ * The published manifest: a copy of the template until the first publication, then deployed (strict).
+ * Assertions about template status read templateJson, so publishing breaks none of them.
+ */
 const strict = manifestJson.status === "deployed";
 
 afterEach(() => {
@@ -44,12 +55,13 @@ describe("vendored manifest + loader (deployments/)", () => {
   });
 
   it("strict mode is reserved for a deployed manifest", () => {
-    if (strict) {
-      expect(() => loadManifest({ chainId: LUMINA_CHAIN_ID, data: manifestJson, strict: true, signerSet: "live" })).not.toThrow();
-    } else {
-      expect(manifestJson.status).toBe("template");
-      expect(() => loadManifest({ chainId: LUMINA_CHAIN_ID, data: manifestJson, strict: true, signerSet: "live" })).toThrow(ManifestError);
-    }
+    expect(templateJson.status).toBe("template");
+    expect(() => loadManifest({ chainId: LUMINA_CHAIN_ID, data: templateJson, strict: true, signerSet: "live" })).toThrow(ManifestError);
+    expect(loadManifest({ chainId: LUMINA_CHAIN_ID, data: templateJson, strict: false, signerSet: "live" })).toEqual(templateJson);
+    // The published file: strict exactly when it is deployed.
+    const loadStrict = () => loadManifest({ chainId: LUMINA_CHAIN_ID, data: manifestJson, strict: true, signerSet: "live" });
+    if (strict) expect(loadStrict).not.toThrow();
+    else expect(loadStrict).toThrow(ManifestError);
   });
 
   it("registers chain 19529 and refuses every archived chain", () => {
@@ -73,12 +85,68 @@ describe("vendored manifest + loader (deployments/)", () => {
   });
 });
 
+describe("vendored template and operator inputs (lighter-devnet-live-v1 spec 4.4)", () => {
+  it("the vendored loader loads the vendored template: pristine, with the live deployer (the operator's test wallet)", () => {
+    const t = loadTemplate({ env: "lighter-devnet" }) as { status: string; deployer: string };
+    expect(t.status).toBe("template");
+    expect(Object.isFrozen(t)).toBe(true);
+    expect(loadTemplate({ chainId: LUMINA_CHAIN_ID, data: templateJson })).toEqual(t);
+    expect(nullPaths(t)).toEqual(expect.arrayContaining(["contracts.pool.address", "safe.address", "explorer"]));
+    expect(t.deployer).toBe("0xed37B7fc534Cc93D4195b4F11ADc5C14237cd287");
+  });
+
+  it("the vendored manifest equals the template until the first publication", () => {
+    if (manifestJson.status === "template") expect(manifestJson).toEqual(templateJson);
+  });
+
+  it("the vendored loader requires every template field to be present: a deleted contract entry is named", () => {
+    const t = structuredClone(templateJson) as { contracts: Record<string, unknown> };
+    delete t.contracts.ethPriceSource;
+    expect(() => validateTemplate(t)).toThrow(/contracts\.ethPriceSource is missing/);
+    expect(() => loadTemplate({ chainId: LUMINA_CHAIN_ID, data: t })).toThrow(ManifestError);
+  });
+
+  it("the vendored loader holds the template to the live signer set (the six role addresses)", () => {
+    expect(signerSetMismatches(templateJson, "live")).toEqual([]);
+    const t = structuredClone(templateJson) as { deployer: string };
+    t.deployer = "0x8B524a320Bf6e6BEAa793fa34ACB5EC3b2f23cE8"; // the deployer before lighter-devnet-live-v1
+    expect(() => validateTemplate(t)).toThrow(/deployer is 0x8B524a320Bf6e6BEAa793fa34ACB5EC3b2f23cE8; the "live" signer set has 0xed37B7fc534Cc93D4195b4F11ADc5C14237cd287/);
+  });
+
+  it("the vendored loader refuses an explorer with userinfo, query or fragment without echoing it", () => {
+    const token = "synthetic-frontend-token-5b0e";
+    for (const url of [`https://u:${token}@explorer.example.org`, `https://explorer.example.org/?k=${token}`, `https://explorer.example.org/#${token}`]) {
+      const bad = structuredClone(inputsJson) as { explorer: string };
+      bad.explorer = url;
+      let message = "";
+      try {
+        validateInputs(bad);
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toMatch(/explorer must not carry/);
+      expect(message).not.toContain(token);
+    }
+  });
+
+  it("the vendored loader loads the vendored operator inputs and refuses a null input by path", () => {
+    const i = loadInputs({ env: "lighter-devnet" });
+    expect(i.chainId).toBe(LUMINA_CHAIN_ID);
+    expect(loadInputs({ chainId: LUMINA_CHAIN_ID, data: inputsJson })).toEqual(i);
+    const bad = structuredClone(inputsJson) as { reserves: { WETH: { seedAmount: string | null } } };
+    bad.reserves.WETH.seedAmount = null;
+    expect(() => loadInputs({ chainId: LUMINA_CHAIN_ID, data: bad })).toThrow(/reserves\.WETH\.seedAmount is null/);
+  });
+});
+
 describe("app entry point signer set enforcement (audit-fixes-v1 F6)", () => {
   it("loads the committed template with default settings", () => {
     vi.stubEnv("NEXT_PUBLIC_LUMINA_SIGNER_SET", "");
-    const d = loadDeployment(LUMINA_CHAIN_ID, manifestJson);
+    const d = loadDeployment(LUMINA_CHAIN_ID, templateJson);
     expect(d.chainId).toBe(LUMINA_CHAIN_ID);
     expect(d.status).toBe("template");
+    // The published manifest loads too, whatever its status.
+    expect(loadDeployment(LUMINA_CHAIN_ID, manifestJson).status).toBe(manifestJson.status);
   });
 
   it("loads a deployed manifest signed by the live signers by default", () => {
@@ -112,7 +180,7 @@ describe("app entry point signer set enforcement (audit-fixes-v1 F6)", () => {
 
     // Likewise an invalid server LUMINA_SIGNER_SET never breaks loading the committed template.
     vi.stubEnv("LUMINA_SIGNER_SET", "bogus-server-value");
-    expect(loadDeployment(LUMINA_CHAIN_ID, manifestJson).status).toBe("template");
+    expect(loadDeployment(LUMINA_CHAIN_ID, templateJson).status).toBe("template");
   });
 
   it("loads a harness-signed deployed manifest when NEXT_PUBLIC_LUMINA_SIGNER_SET=harness and rejects live signers", () => {
@@ -193,7 +261,8 @@ describe("deployment registry (addresses keyed by chain id)", () => {
   });
 
   it("maps a filled manifest's addresses per contract, market and pair oracle", () => {
-    const filled = structuredClone(manifestJson) as typeof manifestJson & Record<string, unknown>;
+    // From the template: nothing else is filled, so the unset dual oracle below stays null.
+    const filled = structuredClone(templateJson) as typeof templateJson & Record<string, unknown>;
     const fake = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
     (filled.contracts.pool as { address: string | null }).address = fake(1);
     (filled.markets.core[0] as { aToken: string | null }).aToken = fake(2);
