@@ -15,7 +15,7 @@ export function RpcChainBanner() {
       <div className="max-w-7xl mx-auto text-sm font-medium">
         {rpc.status === "mismatch"
           ? `The configured RPC reports chain ${rpc.rpcChainId ?? "unknown"}, not ${NETWORK_NAME} (${LUMINA_CHAIN_ID}). All reads and actions are disabled.`
-          : `The ${NETWORK_NAME} RPC cannot be reached to verify its chain. All reads and actions are disabled.`}
+          : `The ${NETWORK_NAME} RPC cannot be reached to verify its chain. All reads and actions are disabled; trying again every few seconds.`}
       </div>
     </div>
   );

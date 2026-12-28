@@ -65,11 +65,9 @@ export default function LiquidationsPage() {
   );
   const { priceOf } = useOraclePrices();
   const { getMarket } = useAllMarkets();
-  // Nothing is read unless the RPC's chain is verified: while it is checked that is loading, and
-  // when it failed the last answers are kept but nobody knows whether they still hold.
+  // When the RPC cannot be used the last answers are kept, but nobody knows whether they still hold.
   const rpcStatus = useRpcChainStatus().status;
-  const rpcChecking = rpcStatus === "checking";
-  const rpcDown = !rpcChecking && rpcStatus !== "ok";
+  const rpcDown = rpcStatus !== "ok" && rpcStatus !== "checking";
   const pool = LUMINA.contracts.pool;
   const dataProvider = LUMINA.contracts.poolDataProvider;
 
@@ -82,6 +80,7 @@ export default function LiquidationsPage() {
   });
 
   const hf = accountData ? (accountData as readonly bigint[])[5] : undefined;
+  const hfBelowOne = hf !== undefined && hf < HEALTH_FACTOR_LIQUIDATION_THRESHOLD;
 
   // F-007: DataProvider.getUserReserveData gives the actual debt / collateral per asset
   const userReserveContracts = checkAddress && dataProvider
@@ -165,8 +164,8 @@ export default function LiquidationsPage() {
   // "None found" is only said when everything it depends on was read (READ-2).
   // A failed refetch keeps the previous health factor next to its error: that is unread too.
   const hfUnread = hf === undefined || hf === null || !!hfError || rpcDown;
-  const coreUnread = !!checkAddress && (hfUnread || unreadReserves.length > 0);
-  const corePending = coreUnread && (rpcChecking || isLoadingHf || userReserveResults.isLoading);
+  const coreUnread = !!checkAddress && (hfUnread || unreadReserves.length > 0 || (hfBelowOne && userReserveResults.unconfirmed));
+  const corePending = coreUnread && (isLoadingHf || userReserveResults.isLoading);
   const liveSelected = selected
     ? (opportunities.find((o) => o.key === selected.key && o.borrower.toLowerCase() === selected.borrower.toLowerCase()) ?? null)
     : null;
@@ -225,10 +224,11 @@ export default function LiquidationsPage() {
   const unreadPairs = checkAddress
     ? isolatedPairs.filter(
         (p, i) =>
-          isolatedSnapshots.data?.[i]?.status !== "success" || (rpcDown && !isolatedOpportunities.some((o) => o.pair.pair === p.pair)),
+          isolatedSnapshots.data?.[i]?.status !== "success" ||
+          (isolatedSnapshots.unconfirmed && !isolatedOpportunities.some((o) => o.pair.pair === p.pair)),
       )
     : [];
-  const isolatedPending = unreadPairs.length > 0 && (rpcChecking || isolatedSnapshots.isLoading);
+  const isolatedPending = unreadPairs.length > 0 && isolatedSnapshots.isLoading;
   const liveIsolated = selectedIsolated
     ? (isolatedOpportunities.find(
         (o) => o.pair.pair === selectedIsolated.pair.pair && o.borrower.toLowerCase() === selectedIsolated.borrower.toLowerCase(),
@@ -248,7 +248,7 @@ export default function LiquidationsPage() {
 
   const hfDisplay = () => {
     if (!checkAddress) return null;
-    if (isLoadingHf || (rpcChecking && !accountData)) return <p className="text-xs font-mono text-muted-foreground">Loading health factor...</p>;
+    if (isLoadingHf) return <p className="text-xs font-mono text-muted-foreground">Loading health factor...</p>;
     if (hfError || rpcDown) return <p className="text-xs font-mono text-destructive">Could not read the health factor. This does not mean the address has no position.</p>;
     if (hf !== undefined && hf !== null) {
       const hfBigInt = hf as bigint;
@@ -438,6 +438,7 @@ export default function LiquidationsPage() {
           collateralLimited={targetLimit.collateralLimited}
           liquidatable={liveSelected !== null}
           positionUnread={coreUnread}
+          healthy={hf !== undefined && !hfBelowOne}
           limitUnavailable={targetLimitUnavailable}
           onClose={() => setSelected(null)}
         />

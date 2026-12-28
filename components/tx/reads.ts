@@ -26,9 +26,9 @@ import { useOraclePrices } from "@/hooks/useOraclePrices";
 export type AfterReadStatus = "reading" | "ready" | "unavailable";
 
 /**
- * Whether a stamped read can show the after-state of a transaction mined in `receiptBlock`:
- * "reading" until a read at a block ≥ the receipt block arrives, "unavailable" when the read
- * failed (or carries no stamp, so its block cannot be checked).
+ * Whether a stamped read can show the after-state of a transaction mined in `receiptBlock`: "ready"
+ * from the first read at a block ≥ the receipt block (a later failed poll keeps it), "reading"
+ * until then, "unavailable" when the read failed (or carries no stamp, so its block cannot be checked).
  */
 export function afterReadStatus(p: {
   receiptBlock: bigint | undefined;
@@ -38,9 +38,9 @@ export function afterReadStatus(p: {
   /** The read has answered at least once (a missing stamp then means it is unreadable). */
   settled: boolean;
 }): AfterReadStatus {
-  if (p.failed || p.receiptBlock === undefined) return "unavailable";
-  if (!p.stamp) return p.settled ? "unavailable" : "reading";
-  return p.stamp.number >= p.receiptBlock ? "ready" : "reading";
+  if (p.receiptBlock === undefined) return "unavailable";
+  if (p.stamp && p.stamp.number >= p.receiptBlock) return "ready";
+  return p.failed || (!p.stamp && p.settled) ? "unavailable" : "reading";
 }
 
 const CATCH_UP_MS = 2_000;
@@ -77,9 +77,13 @@ export function useCoreRiskInputs() {
     snapshot,
     /** Oldest block among the position and price reads (FreshnessStamp). */
     stamp: oldestStamp([position.stamp, prices.stamp]),
+    /** The latest read of either got no answer: the snapshot is older. */
+    unconfirmed: position.unconfirmed || prices.unconfirmed,
     /** Block of the position read: the after-state waits for it to reach the receipt block. */
     positionStamp: position.stamp,
     positionFailed: position.isError === true,
+    /** It failed and there is, or may be, debt: no collateral is released on the old health factor. */
+    releaseBlocked: position.isError === true && position.positions.some((p) => p.borrowed !== 0n),
     positionSettled: position.isLoading !== true,
     refetchPosition: position.refetch as (() => unknown) | undefined,
     positions: position.positions,

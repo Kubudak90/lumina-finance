@@ -9,8 +9,8 @@
  * ETH $1,600 or isBadData, and the user opens the modal.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { ALICE, fake, resetFake, setRead, useFakeVersion } from "../support/fakeChain";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { ALICE, fake, resetFake, setRead, update, useFakeVersion } from "../support/fakeChain";
 import { DUAL_USDC_WETH, PAIR_USDC_WETH, USDC, WETH } from "../support/deployment";
 import { defaultTxChain, txChain, type TxChainState } from "../support/txChain";
 import { isolatedBorrowMaxFromReads } from "@/lib/borrowMax";
@@ -236,6 +236,40 @@ describe("IsolatedRemoveCollateralModal: posted collateral, debt and the gate fr
   });
 });
 
+describe("a later read of the modal gets no answer: the last position stays, without a verdict", () => {
+  const loseTheRead = () => act(() => update((f) => void f.unanswered.add("getUserSnapshot")));
+
+  it("IsolatedRemoveCollateral in debt: nothing is released on the old price", () => {
+    render(<IsolatedRemoveCollateralModal pair={PAIR_USDC_WETH} onClose={() => {}} />);
+    type("Amount", "0.1");
+    const button = () => sendButton(/^(Remove WETH|Removal blocked)$/);
+    expect([button().disabled, gauge()]).toEqual([false, "55.56%, Safe"]);
+    loseTheRead();
+    expect(gauge()).toBe("55.56%, Not confirmed");
+    expect(screen.getByText(/^Posted:/).textContent).toBe("Posted: 1 WETH");
+    expect(screen.getByTestId("oracle-block-notice").textContent).toMatch(/cannot be read right now/);
+    expect(button().disabled).toBe(true);
+  });
+
+  it("IsolatedRemoveCollateral without debt: there is nothing to liquidate, so it goes on", () => {
+    chain.snapshots[lc(ALICE)] = [0n, 0n, E18];
+    render(<IsolatedRemoveCollateralModal pair={PAIR_USDC_WETH} onClose={() => {}} />);
+    type("Amount", "0.1");
+    loseTheRead();
+    expect(sendButton(/^(Remove WETH|Removal blocked)$/).disabled).toBe(false);
+  });
+
+  it("IsolatedBorrow waits; IsolatedAddCollateral does not", () => {
+    render(<IsolatedBorrowModal pair={PAIR_USDC_WETH} onClose={() => {}} />);
+    loseTheRead();
+    expect(sendButton(/^(Borrow USDC|Borrowing blocked)$/).textContent).toBe("Borrowing blocked");
+    cleanup();
+    render(<IsolatedAddCollateralModal pair={PAIR_USDC_WETH} onClose={() => {}} />);
+    type("Amount", "1");
+    expect(sendButton(/^(Add WETH|Approve WETH)$/).disabled).toBe(false);
+  });
+});
+
 describe("FE-07 while the modal's read loads or has failed: no over-amount error, no send, a notice (U4 r2 #2)", () => {
   type Multicall = typeof fake.multicall;
   const loading = (answered: Multicall): Multicall => (calls) =>
@@ -279,5 +313,12 @@ describe("IsolatedAddCollateralModal (checked): its summary already reads only t
     type("Amount", "1");
     expect(row("LTV")).toContain("62.50% → 31.25%");
     expect(sendButton(/^(Add WETH|Approve WETH)$/).disabled).toBe(false);
+  });
+
+  it("speaks of 'more' collateral only for a known position", () => {
+    fake.multicall = () => undefined;
+    render(<IsolatedAddCollateralModal pair={PAIR_USDC_WETH} onClose={() => {}} />);
+    expect(screen.queryByText(/^Post more/)).toBeNull();
+    expect(screen.getByText(/^Post WETH as collateral in this pair/)).toBeTruthy();
   });
 });

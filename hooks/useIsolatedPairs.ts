@@ -127,7 +127,13 @@ export function parsePair(m: IsolatedMarket, results: readonly CallResult[] | un
  * pair oracle's exchange rate and the live interest rate (previewAddInterest, isInterestPaused),
  * stamped with the block. Polled with prices (15 s).
  */
-export function useIsolatedPairs(): { pairs: IsolatedPairInfo[]; stamp: BlockStamp | undefined; isLoading: boolean } {
+export function useIsolatedPairs(): {
+  pairs: IsolatedPairInfo[];
+  stamp: BlockStamp | undefined;
+  isLoading: boolean;
+  /** The latest read got no answer: rates, limits and prices are older. */
+  unconfirmed: boolean;
+} {
   const calls: ContractCall[] = useMemo(
     () => [
       ...STAMP_CALLS,
@@ -153,7 +159,7 @@ export function useIsolatedPairs(): { pairs: IsolatedPairInfo[]; stamp: BlockSta
     [results],
   );
 
-  return { pairs, stamp: readStamp(results), isLoading: query.isLoading };
+  return { pairs, stamp: readStamp(results), isLoading: query.isLoading, unconfirmed: query.unconfirmed };
 }
 
 /** One pair by address, re-derived from the polled data on every render. */

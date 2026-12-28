@@ -335,6 +335,7 @@ describe("#3 the latched liquidation modals re-check the borrower before sending
     ["the check right before sending cannot be read", () => update((f) => (f.rpcStatus = "error")), "health factor could not be read"],
     ["a price cannot be read any more", () => update(() => delete chain.prices[lc(WETH)]), "liquidation limit could not be read"],
     ["the position cannot be read any more", () => setRead(POOL, "getUserAccountData", undefined), "position could not be read"],
+    ["another liquidator took the collateral", () => update(() => void (chain.accounts[lc(BORROWER)].supplied = {})), "WETH collateral is gone"],
   ])("core: %s → step 2 says that, not 'no longer liquidatable'", async (_, breakIt, reason) => {
     const dialog = openCoreLiquidation();
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Approve USDC" })));

@@ -81,6 +81,7 @@ function input(over: Partial<OverviewInput> = {}, iso: Partial<OverviewInput["is
       eMode: 0n,
       stamp: stamp(10n),
       loading: false,
+      unconfirmed: false,
     },
     markets: [
       { asset: WETH, supplyRate: ray(2n), borrowRate: ray(4n), config: { ltv: 7500, liquidationThreshold: 8000 } },
@@ -93,6 +94,8 @@ function input(over: Partial<OverviewInput> = {}, iso: Partial<OverviewInput["is
       unknownPairs: [],
       incomplete: false,
       loading: false,
+      unconfirmed: false,
+      valuesUnconfirmed: false,
       stamps: { snapshots: stamp(12n), conversions: stamp(11n), pairs: stamp(13n) },
       ...iso,
     },
@@ -302,6 +305,36 @@ describe("overall status: one status, never 'Safe' while anything is unknown (r2
     const isoLiq = buildOverview(input({ loading: true }, { positions: [usdcWeth({ maxLTV: 20_000n })], unknownPairs: [P2.toLowerCase()] }));
     expect(isoLiq.risk.status).toBe("liquidatable");
     expect(buildOverview(input({ loading: true })).risk.status).toBe("loading");
+  });
+
+  it("an unanswered read keeps its figure without a verdict; a known liquidatable stays", () => {
+    const core = buildOverview(input({ core: { ...input().core, unconfirmed: true } }));
+    expect(core.risk.status).toBe("unavailable");
+    expect(core.risk.core.health).toMatchObject({ value: "3.90", statusLabel: "Not confirmed" });
+    expect(core.rows.find((r) => r.kind === "coreBorrow")).toMatchObject({ health: { value: "3.90", statusLabel: "Not confirmed" } });
+    expect(borrowRow(core.rows, P1).health.statusLabel).toBe("Safe"); // the other venue was read
+    const liquidatable = buildOverview(input({ core: { ...input().core, healthFactor: hf("0.95"), unconfirmed: true } }));
+    expect(liquidatable.risk.status).toBe("liquidatable");
+  });
+
+  it("the pair price alone unanswered: no isolated position is Safe, and without one nothing changes", () => {
+    const o = buildOverview(input({}, { valuesUnconfirmed: true }));
+    expect(o.risk.status).toBe("unavailable");
+    expect(o.risk.isolated).toMatchObject({ kind: "position", unconfirmed: true, row: { pair: P1, health: { statusLabel: "Not confirmed" } } });
+    expect(borrowRow(o.rows, P1).health).toMatchObject({ value: "25.00%", statusLabel: "Not confirmed" });
+    expect(o.risk.unconfirmed).toBe(false); // the position list itself was read
+    expect(buildOverview(input({}, { valuesUnconfirmed: true, positions: [] })).risk.status).toBe("safe");
+    // Collateral without debt: the position was read, and no price can make it unsafe.
+    const noDebt = buildOverview(input({}, { valuesUnconfirmed: true, positions: [wethUsdc()] }));
+    expect([noDebt.risk.status, borrowRow(noDebt.rows, P2).health.statusLabel]).toEqual(["safe", "Safe"]);
+    const unread = buildOverview(input({}, { unconfirmed: true, valuesUnconfirmed: true, positions: [wethUsdc()] }));
+    expect([unread.risk.status, borrowRow(unread.rows, P2).health.statusLabel]).toEqual(["unavailable", "Not confirmed"]);
+  });
+
+  it("the riskiest isolated position is still picked by its old figure", () => {
+    const riskier = wethUsdc({ borrowedShares: 1n, borrowedAssets: E18 }); // $2,000 against $3,000
+    const o = buildOverview(input({}, { positions: [usdcWeth(), riskier], valuesUnconfirmed: true }));
+    expect(o.risk.isolated).toMatchObject({ kind: "position", priority: "highest", row: { pair: P2 } });
   });
 
   it("core risk: the on-chain HF, and the liquidation price from the per-reserve account data", () => {

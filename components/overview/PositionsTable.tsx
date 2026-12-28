@@ -215,10 +215,13 @@ function rowParts(row: PositionRow, onAction: (a: PositionAction) => void): RowP
 export function PositionsTable({
   rows,
   loading,
+  unconfirmed = false,
   onAction,
 }: {
   rows: readonly PositionRow[];
   loading: boolean;
+  /** The latest read got no answer: an empty list is not "none". */
+  unconfirmed?: boolean;
   onAction: (action: PositionAction) => void;
 }) {
   return (
@@ -272,7 +275,9 @@ export function PositionsTable({
             <tbody>
               <tr>
                 <td colSpan={COLUMNS} className="h-20 px-3 text-center text-xs text-muted-foreground">
-                  No positions yet. Supply or borrow in a market below, or lend on an isolated pair.
+                  {unconfirmed
+                    ? "Could not read your positions. This does not mean you have none."
+                    : "No positions yet. Supply or borrow in a market below, or lend on an isolated pair."}
                 </td>
               </tr>
             </tbody>

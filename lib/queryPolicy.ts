@@ -3,6 +3,7 @@
  * oracle prices behind them poll every 15 s, so a focused dashboard never shows a position older
  * than one poll plus one RPC round trip. Market-level data polls slower.
  */
+import { isRateLimited } from "./rpcErrors";
 
 export const POSITION_POLL_MS = 15_000;
 
@@ -41,7 +42,9 @@ export function defaultQueryClientOptions() {
       // No global interval: each read picks its policy above.
       refetchInterval: false as const,
       refetchOnWindowFocus: true,
-      retry: 1,
+      // viem's transport has already tried four times within about a second. Over the RPC's rate limit a
+      // second round only uses up more of it: the next poll asks again.
+      retry: (failures: number, error: Error) => failures < 1 && !isRateLimited(error),
     },
   };
 }

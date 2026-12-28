@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, darkTheme, getDefaultConfig, lightTheme } from "@rainbow-me/rainbowkit";
 import { injectedWallet, rainbowWallet, walletConnectWallet } from "@rainbow-me/rainbowkit/wallets";
 import { luminaChain, rpcUrlFor } from "@/lib/chains";
+import { fetchWithBody } from "@/lib/rpcFetch";
 import { chainCheckedTransport } from "@/lib/rpcGuard";
 import { defaultQueryClientOptions } from "@/lib/queryPolicy";
 import { RAINBOW_ACCENTS } from "@/lib/theme/theme";
@@ -41,7 +42,7 @@ const config = getDefaultConfig({
   projectId: walletConnectProjectId,
   chains: [luminaChain],
   transports: {
-    [luminaChain.id]: rpcUrl ? chainCheckedTransport(http(rpcUrl), luminaChain.id) : unconfiguredTransport,
+    [luminaChain.id]: rpcUrl ? chainCheckedTransport(http(rpcUrl, { fetchFn: fetchWithBody }), luminaChain.id) : unconfiguredTransport,
   },
   wallets: [
     {

@@ -240,6 +240,7 @@ export function RepayModal({ asset, symbol, decimals, onClose }: RepayModalProps
               apyLabel="Borrow APY"
               invalid={shortForPartial ? "more than your wallet balance" : null}
               stamp={core.stamp}
+              unconfirmed={core.unconfirmed}
             />
           )}
 

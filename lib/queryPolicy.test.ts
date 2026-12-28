@@ -15,6 +15,12 @@ describe("query policy", () => {
     expect(QUERY.market.refetchInterval).toBeGreaterThan(QUERY.user.refetchInterval);
     expect(QUERY.config.refetchInterval).toBe(60_000);
   });
+
+  it("tries a failed read once more, but not over the RPC's rate limit (FE-LIVE-4)", () => {
+    const { retry } = defaultQueryClientOptions().queries;
+    expect([retry(0, new Error("down")), retry(1, new Error("down"))]).toEqual([true, false]);
+    expect(retry(0, Object.assign(new Error("HTTP request failed."), { status: 429 }))).toBe(false);
+  });
 });
 
 describe("describeWrite", () => {

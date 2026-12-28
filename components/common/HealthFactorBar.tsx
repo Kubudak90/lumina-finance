@@ -1,13 +1,15 @@
-import { formatHealth, formatMaxLtvPercent, type HealthStatus, type IsolatedLtvResult } from "@/lib/risk";
+import { formatHealth, formatMaxLtvPercent, unconfirmedHealth, type HealthStatus, type IsolatedLtvResult } from "@/lib/risk";
 
 /**
  * Risk gauge. Status, text and fill all come from `formatHealth` (ui-usability-v1 spec §3.1):
  * - default (`healthFactor`): core HF on a 0–3 scale, liquidation below 1.0;
- * - `variant="ltv"`: isolated LTV on 0–100% of the pair's maxLTV, liquidation above maxLTV.
+ * - `variant="ltv"`: isolated LTV on 0–100% of the pair's maxLTV, liquidation above maxLTV;
+ * - `unconfirmed`: the latest read got no answer, so the older figure is shown without a verdict.
  */
-type HealthFactorBarProps =
+type HealthFactorBarProps = { unconfirmed?: boolean } & (
   | { variant?: "hf"; healthFactor: bigint | undefined }
-  | { variant: "ltv"; ltv: IsolatedLtvResult | undefined; maxLTV: bigint | undefined };
+  | { variant: "ltv"; ltv: IsolatedLtvResult | undefined; maxLTV: bigint | undefined }
+);
 
 const BAR: Record<HealthStatus, string> = {
   safe: "bg-success",
@@ -27,9 +29,10 @@ const TEXT: Record<HealthStatus, string> = {
 
 export function HealthFactorBar(props: HealthFactorBarProps) {
   const ltv = props.variant === "ltv";
-  const health = ltv
+  const read = ltv
     ? formatHealth({ kind: "ltv", ltv: props.ltv, maxLTV: props.maxLTV })
     : formatHealth({ kind: "hf", healthFactor: props.healthFactor });
+  const health = props.unconfirmed ? unconfirmedHealth(read) : read;
   const title = ltv ? "LTV" : "Health Factor";
   const footer = ltv
     ? props.maxLTV === undefined

@@ -7,14 +7,13 @@
  * the configured RPC has answered eth_chainId = 19529 (Codex r1 #1).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   useAccount,
   useConfig,
   usePublicClient,
   useReadContract,
-  useReadContracts,
   useWaitForTransactionReceipt,
   useWriteContract,
   type Config,
@@ -25,7 +24,7 @@ import {
   type UseReadContractsReturnType,
 } from "wagmi";
 import { simulateContract } from "wagmi/actions";
-import type { ReadContractData, ReadContractsData } from "wagmi/query";
+import { hashFn, readContractsQueryOptions, structuralSharing, type ReadContractData, type ReadContractsData } from "wagmi/query";
 import { encodeFunctionData, type Abi, type ContractFunctionArgs, type ContractFunctionName } from "viem";
 import { estimateContractGas } from "viem/actions";
 import { LUMINA_CHAIN_ID, isDeployed } from "@/lib/deployments";
@@ -34,6 +33,7 @@ import { executePinnedWrite, pinChainId, pinContracts, type WriteRequest } from 
 import { explorerToastAction } from "@/lib/explorer";
 import { minedTxFinder, type MinedTxClient } from "@/lib/minedTx";
 import { isReceiptUnread, receiptFailure, receiptRetryDelay, RECEIPT_POLL_MS } from "@/lib/receiptRead";
+import { isUnanswered } from "@/lib/rpcErrors";
 import { parseChainId } from "@/lib/rpcGuard";
 import { describeWrite, type TxPreview } from "@/lib/txPreview";
 import { classifyReplacement, resolveWriteReceipt, type ExpectedCall, type VerifiedReplacement } from "@/lib/txReplacement";
@@ -48,12 +48,14 @@ export { LUMINA_CHAIN_ID };
 export type RpcChainStatus =
   | { status: "unconfigured"; rpcChainId: undefined }
   | { status: "checking"; rpcChainId: undefined }
-  | { status: "error"; rpcChainId: undefined; error: Error }
+  | { status: "error"; rpcChainId: undefined }
   | { status: "mismatch"; rpcChainId: number | undefined }
   | { status: "ok"; rpcChainId: number };
 
 /** Re-check the RPC's chain id every minute; the transport also refuses requests on a mismatch. */
 const RPC_CHAIN_CHECK_MS = 60_000;
+/** After a failed check, ask again soon: every read and button waits for the answer (FE-LIVE-5). */
+const RPC_CHAIN_RETRY_MS = 5_000;
 
 export function useRpcChainStatus(): RpcChainStatus {
   const client = usePublicClient({ chainId: LUMINA_CHAIN_ID });
@@ -63,11 +65,12 @@ export function useRpcChainStatus(): RpcChainStatus {
     queryFn: async () => parseChainId(await client!.request({ method: "eth_chainId" })),
     enabled: configured && !!client,
     staleTime: RPC_CHAIN_CHECK_MS,
-    refetchInterval: RPC_CHAIN_CHECK_MS,
+    refetchInterval: ({ state }) => (state.status === "success" ? RPC_CHAIN_CHECK_MS : RPC_CHAIN_RETRY_MS),
     retry: 1,
   });
   if (!configured) return { status: "unconfigured", rpcChainId: undefined };
-  if (query.isError) return { status: "error", rpcChainId: undefined, error: query.error as Error };
+  // Until the first answer react-query drops the error while it asks again: that is no new "checking".
+  if (query.isError || (query.data === undefined && query.errorUpdateCount > 0)) return { status: "error", rpcChainId: undefined };
   if (query.data === undefined) return { status: "checking", rpcChainId: undefined };
   if (query.data !== LUMINA_CHAIN_ID) return { status: "mismatch", rpcChainId: query.data ?? undefined };
   return { status: "ok", rpcChainId: query.data };
@@ -88,21 +91,48 @@ export function useLuminaReadContract<
   parameters: UseReadContractParameters<abi, functionName, args, config, selectData>,
 ): UseReadContractReturnType<abi, functionName, args, selectData> {
   const rpc = useRpcChainStatus();
-  const query = { ...(parameters.query ?? {}), enabled: rpc.status === "ok" && (parameters.query?.enabled ?? true) };
+  const wanted = !!parameters.address && !!(parameters.query?.enabled ?? true);
+  const query = { ...(parameters.query ?? {}), enabled: rpc.status === "ok" && wanted };
   const result = useReadContract(pinChainId({ ...parameters, query }, LUMINA_CHAIN_ID) as typeof parameters);
-  return gateRefetch(result, rpc.status === "ok");
+  return gateRead(result, rpc.status, wanted);
 }
 
 /**
- * An explicit `.refetch()` bypasses `enabled: false`, so it is gated too: while the RPC chain is not
- * verified it reads nothing and resolves with no data (Gemini r2 m1).
+ * A read while the RPC chain is not verified. An explicit `.refetch()` bypasses `enabled: false`, so
+ * it is gated too: it reads nothing and resolves with no data (Gemini r2 m1). A wanted read without
+ * data is loading while the chain is first checked; react-query calls a disabled query idle, and an
+ * idle read without data looks like a failed one (FE-LIVE-7).
  */
-function gateRefetch<R extends { refetch: (...args: never[]) => Promise<unknown> }>(result: R, rpcOk: boolean): R {
-  if (rpcOk) return result;
-  return { ...result, refetch: (async () => ({ ...result, data: undefined, status: "error" })) as unknown as R["refetch"] };
+function gateRead<R extends { data: unknown; isLoading: boolean; refetch: (...args: never[]) => Promise<unknown> }>(
+  result: R,
+  rpcStatus: RpcChainStatus["status"],
+  wanted: boolean,
+): R {
+  if (rpcStatus === "ok") return result;
+  return {
+    ...result,
+    isLoading: result.isLoading || (rpcStatus === "checking" && wanted && result.data === undefined),
+    refetch: (async () => ({ ...result, data: undefined, status: "error" })) as unknown as R["refetch"],
+  };
 }
 
-/** `useReadContracts`, every contract pinned to the Lumina chain, gated on the RPC chain check. */
+/**
+ * viem reports a multicall the RPC did not answer (HTTP 429, a timeout) as one failure per call, which
+ * would replace good answers. Such a multicall fails as a whole, so its last answers stay; a call
+ * that the contract itself failed stays a failure of that call.
+ */
+function assertAnswered<T>(results: T): T {
+  for (const r of results as readonly CallResult[]) {
+    if (r?.status === "failure" && isUnanswered(r.error)) throw r.error;
+  }
+  return results;
+}
+
+/**
+ * `useReadContracts`, every contract pinned to the Lumina chain, gated on the RPC chain check.
+ * `unconfirmed`: the latest try got no answer, or the RPC cannot be used. `data` is then what was
+ * read before, if anything: show it, but do not conclude from it that something is not there now.
+ */
 export function useLuminaReadContracts<
   const contracts extends readonly unknown[],
   allowFailure extends boolean = true,
@@ -110,13 +140,36 @@ export function useLuminaReadContracts<
   selectData = ReadContractsData<contracts, allowFailure>,
 >(
   parameters: UseReadContractsParameters<contracts, allowFailure, config, selectData>,
-): UseReadContractsReturnType<contracts, allowFailure, selectData> {
+): UseReadContractsReturnType<contracts, allowFailure, selectData> & { unconfirmed: boolean } {
+  type Result = UseReadContractsReturnType<contracts, allowFailure, selectData>;
   const rpc = useRpcChainStatus();
-  const contractList = (parameters.contracts ?? []) as unknown as readonly object[];
-  const query = { ...(parameters.query ?? {}), enabled: rpc.status === "ok" && (parameters.query?.enabled ?? true) };
-  const pinned = { ...parameters, query, contracts: pinContracts(contractList, LUMINA_CHAIN_ID) };
-  const result = useReadContracts(pinned as unknown as typeof parameters);
-  return gateRefetch(result, rpc.status === "ok");
+  const config = useConfig();
+  const { query, ...read } = parameters;
+  const contractList = (parameters.contracts ?? []) as unknown as readonly { address?: string | null }[];
+  const wanted = contractList.length > 0 && contractList.every((c) => !!c.address) && !!(query?.enabled ?? true);
+  // As wagmi's useReadContracts, except for the query function: it has no option for that.
+  const options = readContractsQueryOptions(config, {
+    ...read,
+    contracts: pinContracts(contractList, LUMINA_CHAIN_ID),
+    chainId: LUMINA_CHAIN_ID,
+  } as Parameters<typeof readContractsQueryOptions>[1]);
+  const result = useQuery({
+    structuralSharing,
+    ...query,
+    queryKey: options.queryKey,
+    queryKeyHashFn: hashFn,
+    queryFn: async (context: Parameters<typeof options.queryFn>[0]) => assertAnswered(await options.queryFn(context)),
+    enabled: rpc.status === "ok" && wanted,
+  } as unknown as UseQueryOptions) as unknown as Result;
+  // Without data react-query calls each new try "pending" again. Until it is answered the read stays a
+  // failed one, or a page would fall back to its loading state on every poll.
+  const neverAnswered = result.data === undefined && result.errorUpdateCount > 0;
+  const gated = gateRead(result, rpc.status, wanted);
+  // Added to react-query's result object, not spread: a spread reads, so subscribes to, every field.
+  return Object.assign(neverAnswered ? { ...gated, isLoading: false, isError: true } : gated, {
+    queryKey: options.queryKey,
+    unconfirmed: result.isError || neverAnswered || (rpc.status !== "ok" && rpc.status !== "checking"),
+  }) as Result & { unconfirmed: boolean };
 }
 
 /**
@@ -441,11 +494,10 @@ export function useLuminaMulticall(
   calls: readonly ContractCall[],
   options: { enabled?: boolean; policy: { staleTime: number; refetchInterval: number | false } },
 ) {
-  const addressesKnown = calls.length > 0 && calls.every((c) => !!c.address);
   const query = useLuminaReadContracts({
     contracts: calls as never,
     query: {
-      enabled: addressesKnown && (options.enabled ?? true),
+      enabled: options.enabled ?? true,
       staleTime: options.policy.staleTime,
       refetchInterval: options.policy.refetchInterval,
     },

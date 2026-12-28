@@ -112,6 +112,47 @@ describe("liquidations: unread is not 'none'", () => {
     expect(screen.getByText(/Could not read USDC\/WETH and WETH\/USDC for this address/)).toBeTruthy();
   });
 
+  it("the latest reads were refused (HTTP 429) → found positions stay, an old 'none' is not repeated", async () => {
+    hf(9n * 10n ** 17n);
+    chain.accounts[lc(BORROWER)] = { supplied: { [lc(WETH)]: 10n ** 18n }, borrowed: { [lc(USDC)]: 1_900_000_000n }, collateral: { [lc(WETH)]: true } };
+    const refuse = (...names: string[]) => act(async () => update((f) => void (f.unanswered = new Set(names))));
+    check();
+    expect(screen.getAllByRole("button", { name: "Liquidate" })).toHaveLength(1);
+    expect(screen.getByText("No isolated debt for this address.")).toBeTruthy();
+    await refuse("getUserReserveData", "getUserSnapshot");
+    expect(screen.getAllByRole("button", { name: "Liquidate" })).toHaveLength(1);
+    expect(screen.queryByText("No isolated debt for this address.")).toBeNull();
+    expect(screen.getByText(/Could not read USDC\/WETH and WETH\/USDC for this address/)).toBeTruthy();
+    cleanup();
+
+    // Under 1.0 with nothing to seize: "none" while it was read, not after.
+    chain.accounts[lc(BORROWER)] = { supplied: {}, borrowed: { [lc(USDC)]: 1_900_000_000n }, collateral: {} };
+    await refuse();
+    check();
+    expect(screen.getByText("No liquidation opportunities found for this address.")).toBeTruthy();
+    await refuse("getUserReserveData");
+    expect(screen.queryByText("No liquidation opportunities found for this address.")).toBeNull();
+    expect(screen.getByText(/Could not read this address's positions/)).toBeTruthy();
+  });
+
+  it("the modal says why its borrower left the list: healthy again, or the debt or collateral is gone (F3)", async () => {
+    const owes = { supplied: { [lc(WETH)]: 10n ** 18n }, borrowed: { [lc(USDC)]: 1_900_000_000n }, collateral: { [lc(WETH)]: true } };
+    const reason = () => screen.getByTestId("not-liquidatable").textContent;
+    hf(9n * 10n ** 17n);
+    chain.accounts[lc(BORROWER)] = owes;
+    check();
+    fireEvent.click(screen.getByRole("button", { name: "Liquidate" }));
+    expect(screen.queryByTestId("not-liquidatable")).toBeNull();
+    await act(async () => hf(10n ** 18n));
+    expect(reason()).toBe("This borrower is no longer liquidatable (health factor at or above 1.0).");
+    // Another liquidator took all of the collateral, or the debt: still under 1.0.
+    await act(async () => hf(5n * 10n ** 17n));
+    for (const gone of [{ ...owes, supplied: {} }, { ...owes, borrowed: {} }]) {
+      await act(async () => update(() => void (chain.accounts[lc(BORROWER)] = gone)));
+      expect(reason()).toBe("Nothing left to liquidate here: the borrower's USDC debt or WETH collateral is gone.");
+    }
+  });
+
   it("a position that cannot be re-read while its modal is open → the modal says that, not 'healed' or 'no debt left'", async () => {
     hf(9n * 10n ** 17n);
     chain.accounts[lc(BORROWER)] = { supplied: { [lc(WETH)]: 10n ** 18n }, borrowed: { [lc(USDC)]: 1_900_000_000n }, collateral: { [lc(WETH)]: true } };

@@ -20,6 +20,7 @@
 import { decodeErrorResult, toFunctionSelector, type Abi, type Hex } from "viem";
 import { ISOLATED_PAIR_ABI } from "./abis";
 import type { GuardStatusKey } from "./guard";
+import { causeChain, isRateLimited, type ErrorLike } from "./rpcErrors";
 
 export type TxVenue = "core" | "isolated";
 
@@ -168,30 +169,6 @@ export type DecodedRevert =
   | { kind: "panic"; code: bigint | undefined }
   /** Revert data no ABI here knows (an unknown selector). */
   | { kind: "unknown"; data: string };
-
-type ErrorLike = {
-  name?: unknown;
-  message?: unknown;
-  shortMessage?: unknown;
-  details?: unknown;
-  cause?: unknown;
-  data?: unknown;
-  raw?: unknown;
-  reason?: unknown;
-  signature?: unknown;
-  code?: unknown;
-};
-
-/** The error and its causes, outermost first (bounded, cycle-safe). */
-function causeChain(err: unknown): ErrorLike[] {
-  const out: ErrorLike[] = [];
-  let e: unknown = err;
-  while (e && typeof e === "object" && out.length < 20 && !out.includes(e as ErrorLike)) {
-    out.push(e as ErrorLike);
-    e = (e as ErrorLike).cause;
-  }
-  return out;
-}
 
 const isHex = (v: unknown): v is Hex => typeof v === "string" && /^0x[0-9a-fA-F]*$/.test(v);
 
@@ -456,6 +433,8 @@ function shortRaw(err: unknown): string {
 
 /** A stale wallet nonce (e.g. after a local chain reset): the wallet's own activity must be reset. */
 export const NONCE_MESSAGE = "Nonce error — try resetting your wallet activity";
+/** The RPC's rate limit; viem only says "HTTP request failed." */
+export const RATE_LIMIT_MESSAGE = "The network's RPC is limiting requests. Wait a minute, then try again.";
 /** The old error map's wording for a transfer over the balance (restored, U4 review r1 #5). */
 export const EXCEEDS_BALANCE_MESSAGE = "Amount exceeds your balance";
 
@@ -496,7 +475,7 @@ export function describeTxError(err: unknown, ctx: TxErrorContext): string {
   const wallet = walletMessage(err);
   if (wallet) return wallet;
   const d = decodeRevert(err, ctx.venue);
-  if (!d) return nonceWording(err) ? NONCE_MESSAGE : shortRaw(err);
+  if (!d) return isRateLimited(err) ? RATE_LIMIT_MESSAGE : nonceWording(err) ? NONCE_MESSAGE : shortRaw(err);
   switch (d.kind) {
     case "aave":
       return describeAave(d, ctx);

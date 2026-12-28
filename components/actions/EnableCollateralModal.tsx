@@ -9,7 +9,7 @@ import { LUMINA } from "@/lib/deployments";
 import { coreApy, corePreview } from "@/lib/risk";
 import type { TxErrorContext } from "@/lib/txErrors";
 import { TxButton } from "@/components/common/TxButton";
-import { TxDialog, TxForm, TxSuccess, useTxErrorToast, useTxSuccessToast } from "@/components/tx/TxShell";
+import { PositionUnreadNotice, TxDialog, TxForm, TxSuccess, useTxErrorToast, useTxSuccessToast } from "@/components/tx/TxShell";
 import { CoreRiskSummary } from "@/components/tx/TxSummary";
 import { TxDetails } from "@/components/tx/TxDetails";
 import { CoreAfterState, previewCall } from "@/components/tx/AfterStates";
@@ -42,6 +42,7 @@ export function EnableCollateralModal({ asset, symbol, currentlyEnabled, onClose
   const done = submitted ?? newValue;
   const actionLabel = newValue ? "Enable" : "Disable";
   const blockedNoSupply = newValue && !hasSupply;
+  const blockedUnread = !newValue && core.releaseBlocked;
 
   useTxErrorToast(tx.error, `${done ? "Enable" : "Disable"} collateral failed`, CTX);
   useTxSuccessToast(tx.isSuccess, tx.hash, `Collateral ${done ? "enabled" : "disabled"}`);
@@ -104,15 +105,18 @@ export function EnableCollateralModal({ asset, symbol, currentlyEnabled, onClose
               apy={coreApy(core.getMarket(asset)?.supplyRate)}
               apyLabel="Supply APY"
               stamp={core.stamp}
+              unconfirmed={core.unconfirmed}
             />
           )}
+
+          {blockedUnread && <PositionUnreadNotice blocked="disabling collateral while in debt" />}
 
           <TxButton
             onClick={handleToggle}
             isPending={tx.isPending}
             isSimulating={tx.isSimulating}
             isConfirming={tx.isConfirming}
-            disabled={!address || blockedNoSupply}
+            disabled={!address || blockedNoSupply || blockedUnread}
           >
             {blockedNoSupply ? `Supply ${symbol} first` : `${actionLabel} Collateral`}
           </TxButton>

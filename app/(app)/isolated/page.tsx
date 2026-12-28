@@ -21,7 +21,7 @@ import { LUMINA, isWrappedNative } from "@/lib/deployments";
 import { oldestStamp } from "@/lib/valuation";
 import { collateralPerWholeAsset, formatUsd, isolatedCollateralUsd, usdValue } from "@/lib/prices";
 import { formatApy, formatPairPrice, formatTokenAmount } from "@/lib/format";
-import { aprToApy, formatHealth, formatMaxLtvPercent, isolatedLtvOf } from "@/lib/risk";
+import { aprToApy, formatHealth, formatMaxLtvPercent, isolatedLtvOf, unconfirmedHealth } from "@/lib/risk";
 
 type DeployedPair = IsolatedPairInfo & { pair: `0x${string}` };
 type DeployedPosition = UserIsolatedPosition & { pair: `0x${string}` };
@@ -91,6 +91,8 @@ export default function IsolatedPage() {
     conversionStamp,
     pairsStamp,
     isLoading: positionsLoading,
+    unconfirmed,
+    valuesUnconfirmed,
   } = useUserIsolatedPositions();
   // USD from AaveOracle prices only (FE-06); "—" when a price or the pair rate is missing.
   const { priceOf, stamp: priceStamp } = useOraclePrices();
@@ -182,7 +184,9 @@ export default function IsolatedPage() {
                 <tbody>
                   <tr>
                     <td colSpan={5} className="h-24 text-center text-muted-foreground text-xs px-3">
-                      No active positions. Lend or borrow on a pair below to get started.
+                      {unconfirmed
+                        ? "Could not read your isolated positions. This does not mean you have none."
+                        : "No active positions. Lend or borrow on a pair below to get started."}
                     </td>
                   </tr>
                 </tbody>
@@ -208,11 +212,12 @@ export default function IsolatedPage() {
                   {deployedPositions.map((p) => {
                     const price = priceOf(p.asset);
                     // LTV and its status from lib/risk (debt with no collateral reads ∞, never "—").
-                    const health = formatHealth({
+                    const read = formatHealth({
                       kind: "ltv",
                       ltv: isolatedLtvOf({ debt: p.borrowedAssets, collateral: p.collateralAmount, maxLTV: p.maxLTV, exchangeRate: p.exchangeRate }),
                       maxLTV: p.maxLTV,
                     });
+                    const health = valuesUnconfirmed ? unconfirmedHealth(read) : read;
                     return (
                       <tbody key={p.pair} className="border-b border-border/50 hover:bg-overlay">
                         <tr>
@@ -369,6 +374,10 @@ export default function IsolatedPage() {
                           </button>
                           <button onClick={() => setModal({ type: "borrow", pair: p.pair })} className={BTN}>
                             Borrow
+                          </button>
+                          {/* Also without a position: posting collateral works while borrowing is blocked. */}
+                          <button onClick={() => setModal({ type: "addCollateral", pair: p.pair })} className={BTN}>
+                            Add collateral
                           </button>
                         </div>
                       ) : (

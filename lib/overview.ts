@@ -21,6 +21,7 @@ import {
   type HealthStatus,
   type IsolatedLtvResult,
   type LiquidationPrice,
+  unconfirmedHealth,
 } from "./risk";
 import type { BlockStamp } from "./valuation";
 
@@ -80,6 +81,8 @@ export interface OverviewInput {
     eMode: bigint | undefined;
     stamp: BlockStamp | undefined;
     loading: boolean;
+    /** The latest read got no answer: these are older values. */
+    unconfirmed: boolean;
   };
   markets: readonly OverviewCoreMarket[];
   /** AaveOracle price (8 decimals) by asset (FE-06). */
@@ -91,6 +94,10 @@ export interface OverviewInput {
     unknownPairs: readonly string[];
     incomplete: boolean;
     loading: boolean;
+    /** The latest read of the position list got no answer. */
+    unconfirmed: boolean;
+    /** The same for any read behind the amounts and the LTV (the pair's price is read apart from the list). */
+    valuesUnconfirmed: boolean;
     stamps: { snapshots: BlockStamp | undefined; conversions: BlockStamp | undefined; pairs: BlockStamp | undefined };
   };
   /** "USDC/WETH" for a pair address (lowercase). */
@@ -318,6 +325,8 @@ export interface CoreRiskSummary {
   /** On-chain getUserAccountData().healthFactor (what the card displays). */
   healthFactor: bigint | undefined;
   health: HealthDisplay;
+  /** The latest read got no answer: `health` keeps the figure without a verdict. */
+  unconfirmed: boolean;
   /** From the per-reserve account data (lib/risk), "unavailable" when that is. */
   liquidationPrice: LiquidationPrice;
   /** Status for the overall roll-up: "unavailable" while the HF or the core account data is. */
@@ -326,11 +335,13 @@ export interface CoreRiskSummary {
 
 export type IsolatedRiskPick =
   | { kind: "none" }
+  /** There was none, but the latest read got no answer. */
+  | { kind: "unconfirmed" }
   /** The isolated reads are still on their initial load (never "Safe" meanwhile). */
   | { kind: "loading" }
   /** A pair whose snapshot failed: whether it has debt is unknown. */
   | { kind: "unknown"; pair: string; label: string }
-  | { kind: "position"; row: IsolatedBorrowRow; priority: "liquidatable" | "unavailable" | "highest" };
+  | { kind: "position"; row: IsolatedBorrowRow; priority: "liquidatable" | "unavailable" | "highest"; unconfirmed?: boolean };
 
 /**
  * The riskiest isolated position, in priority order: (1) any liquidatable position (debt with zero
@@ -377,11 +388,14 @@ export interface RiskSummary {
   status: OverallStatus;
   core: CoreRiskSummary;
   isolated: IsolatedRiskPick;
+  /** The latest read of either venue's positions got no answer: an empty list is not "none" now. */
+  unconfirmed: boolean;
 }
 
 export function coreRiskSummary(input: Pick<OverviewInput, "core" | "markets" | "priceOf">): CoreRiskSummary {
   const { core, markets, priceOf } = input;
-  const health = formatHealth({ kind: "hf", healthFactor: core.healthFactor });
+  const read = formatHealth({ kind: "hf", healthFactor: core.healthFactor });
+  const health = core.unconfirmed ? unconfirmedHealth(read) : read;
   const snapshot = buildCoreSnapshot({
     eMode: core.eMode,
     positions: core.positions,
@@ -392,16 +406,40 @@ export function coreRiskSummary(input: Pick<OverviewInput, "core" | "markets" | 
   const liquidationPrice: LiquidationPrice = risk.available ? risk.liquidationPrice : { kind: "unavailable", reason: risk.reason };
   // A known HF < 1 is liquidatable whatever else is missing; otherwise unknown data is unavailable.
   const status = health.status === "liquidatable" || risk.available ? health.status : "unavailable";
-  return { healthFactor: core.healthFactor, health, liquidationPrice, status };
+  return { healthFactor: core.healthFactor, health, unconfirmed: core.unconfirmed, liquidationPrice, status };
+}
+
+/** Whether a read behind the row's risk got no answer. Without debt that is only the position itself: no price matters. */
+function riskUnconfirmed(row: PositionRow, { core, isolated }: Pick<OverviewInput, "core" | "isolated">): boolean {
+  if (row.kind === "coreBorrow") return core.unconfirmed;
+  if (row.kind === "isolatedBorrow") return row.hasDebt ? isolated.valuesUnconfirmed : isolated.unconfirmed;
+  return false;
+}
+
+/** The row as shown: its risk has no verdict while a read behind it is unconfirmed. */
+function confirmedRow<R extends PositionRow>(row: R, input: Pick<OverviewInput, "core" | "isolated">): R {
+  return "health" in row && riskUnconfirmed(row, input) ? { ...row, health: unconfirmedHealth(row.health) } : row;
 }
 
 export function riskSummary(input: OverviewInput, rows: readonly PositionRow[]): RiskSummary {
   const core = coreRiskSummary(input);
-  const isolated = riskiestIsolated(rows, input.isolated.unknownPairs, input.pairLabel, input.isolated.loading);
+  const pick = riskiestIsolated(rows, input.isolated.unknownPairs, input.pairLabel, input.isolated.loading);
+  // Picked by the figures as read, so the riskiest one stays the riskiest while they are unconfirmed.
+  const isolated: IsolatedRiskPick =
+    pick.kind === "position"
+      ? { ...pick, row: confirmedRow(pick.row, input), unconfirmed: riskUnconfirmed(pick.row, input) }
+      : pick.kind === "none" && input.isolated.unconfirmed
+        ? { kind: "unconfirmed" }
+        : pick;
   const isolatedStatus: HealthStatus =
     isolated.kind === "none" ? "safe" : isolated.kind === "position" ? isolated.row.health.status : "unavailable";
   const status = worstStatus([core.status, isolatedStatus]);
-  return { status: input.loading && status !== "liquidatable" ? "loading" : status, core, isolated };
+  return {
+    status: input.loading && status !== "liquidatable" ? "loading" : status,
+    core,
+    isolated,
+    unconfirmed: input.core.unconfirmed || input.isolated.unconfirmed,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -435,5 +473,5 @@ export function buildOverview(input: OverviewInput): Overview {
     },
   });
   const rows = positionRows(input);
-  return { totals, rows, risk: riskSummary(input, rows) };
+  return { totals, rows: rows.map((r) => confirmedRow(r, input)), risk: riskSummary(input, rows) };
 }

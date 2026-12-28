@@ -41,6 +41,8 @@ interface FakeState {
   readArgs: Map<string, readonly unknown[] | undefined>;
   /** Function names whose reads (single or in a multicall) have not answered yet. */
   loading: Set<string>;
+  /** Function names whose latest multicall got no answer (HTTP 429): its earlier answers stay. */
+  unanswered: Set<string>;
   /** Result for every multicall (by call); undefined = not loaded. */
   multicall: (calls: readonly ContractCall[]) => readonly CallResult[] | undefined;
   multicallSpy: Array<{ calls: readonly ContractCall[]; options: unknown }>;
@@ -87,6 +89,7 @@ export const fake: FakeState = {
   readErrors: new Map(),
   readArgs: new Map(),
   loading: new Set(),
+  unanswered: new Set(),
   multicall: () => undefined,
   multicallSpy: [],
   receipts: new Map(),
@@ -106,16 +109,23 @@ export const fake: FakeState = {
 
 /** What each read last answered: all it still has while the RPC's chain is not verified. */
 const answered = new Map<string, unknown>();
-function cached<T>(what: unknown, read: () => T | undefined): T | undefined {
+function cached<T>(what: unknown, read: () => T | undefined, isAnswered = true): T | undefined {
   const key = JSON.stringify(what, (_, v) => (typeof v === "bigint" ? `${v}n` : v));
-  if (fake.rpcStatus === "ok") answered.set(key, read());
+  if (fake.rpcStatus === "ok" && isAnswered) answered.set(key, read());
   return answered.get(key) as T | undefined;
 }
 
 function readAll(calls: readonly ContractCall[], ready: boolean) {
-  const isLoading = ready && fake.rpcStatus === "ok" && calls.some((c) => fake.loading.has(c.functionName));
+  const reading = ready && fake.rpcStatus === "ok" && calls.some((c) => fake.loading.has(c.functionName));
+  const isError = ready && fake.rpcStatus === "ok" && calls.some((c) => fake.unanswered.has(c.functionName));
   const what = calls.map((c) => [c.address, c.functionName, c.args]);
-  return { data: ready && !isLoading ? cached(what, () => fake.multicall(calls)) : undefined, isLoading };
+  const data = ready && !reading ? cached(what, () => fake.multicall(calls), !isError) : undefined;
+  return {
+    data,
+    isLoading: reading || (ready && fake.rpcStatus === "checking" && data === undefined),
+    isError,
+    unconfirmed: isError || (fake.rpcStatus !== "ok" && fake.rpcStatus !== "checking"),
+  };
 }
 
 const pendingHashUpdates: Array<() => void> = [];
@@ -160,6 +170,7 @@ export function resetFake() {
   fake.readErrors = new Map();
   fake.readArgs = new Map();
   fake.loading = new Set();
+  fake.unanswered = new Set();
   answered.clear();
   fake.multicall = () => undefined;
   fake.multicallSpy = [];
@@ -274,13 +285,13 @@ export const chainModule = {
     useFakeVersion();
     const key = readKey(params.address, params.functionName);
     const enabled = params.query?.enabled ?? true;
-    const isLoading = enabled && fake.rpcStatus === "ok" && fake.loading.has(params.functionName);
+    const reading = enabled && fake.rpcStatus === "ok" && fake.loading.has(params.functionName);
     if (enabled) fake.readArgs.set(key, params.args);
-    const data = enabled && !isLoading ? cached([key, params.args], () => fake.reads.get(key)) : undefined;
+    const data = enabled && !reading ? cached([key, params.args], () => fake.reads.get(key)) : undefined;
     return {
       data,
       error: enabled ? (fake.readErrors.get(key) ?? null) : null,
-      isLoading,
+      isLoading: reading || (enabled && fake.rpcStatus === "checking" && data === undefined),
       refetch: async () => {
         if (fake.readGate) await fake.readGate;
         return { data: fake.reads.get(key) };
@@ -291,8 +302,8 @@ export const chainModule = {
     useFakeVersion();
     const calls = params.contracts ?? [];
     const ready = calls.length > 0 && calls.every((c) => !!c.address) && (params.query?.enabled ?? true);
-    const { data, isLoading } = readAll(calls, ready);
-    return { data, isLoading, refetch: async () => ({ data }) };
+    const read = readAll(calls, ready);
+    return { ...read, refetch: async () => ({ data: read.data }) };
   },
   useLuminaReader: () => {
     useFakeVersion();
@@ -309,8 +320,8 @@ export const chainModule = {
     useFakeVersion();
     fake.multicallSpy.push({ calls, options });
     const ready = calls.length > 0 && calls.every((c) => !!c.address) && (options.enabled ?? true);
-    const { data: results, isLoading } = readAll(calls, ready);
-    return { results, data: results, isLoading, isError: false, refetch: async () => ({ data: results }) };
+    const read = readAll(calls, ready);
+    return { ...read, results: read.data, refetch: async () => ({ data: read.data }) };
   },
   useLuminaWrite: () => {
     useFakeVersion();

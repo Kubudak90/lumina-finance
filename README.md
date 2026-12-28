@@ -43,7 +43,15 @@ address and every transaction button is disabled ("Not deployed yet").
   `eth_chainId` = 19529; a verification lasts at most 60 s and is dropped at once when a later
   `eth_chainId` reports another chain or fails. `useRpcChainStatus` gates every read, explicit refetch,
   receipt poll, simulation and button. A wrong or unreachable RPC shows a blocking banner
-  (`RpcChainBanner`) and disables all actions.
+  (`RpcChainBanner`) and disables all actions; a failed check is repeated every 5 s. A read that waits for
+  the first check is loading, not failed.
+- **Unanswered reads** (`lib/rpcErrors.ts`). When the RPC does not answer a poll (HTTP 429/503, timeout),
+  the last answers stay on screen, `ReadNotice` says why they may be old, and an old "none" is shown as
+  "could not read" (`unconfirmed`). Risk figures from such answers read "Not confirmed" instead of "Safe", and
+  borrowing, and releasing collateral while in debt, wait for the next answer. A call that the contract itself
+  fails is unavailable, as before. The devnet RPC allows 120 `eth_call` a minute per IP, so after viem's own quick retries a read refused with a
+  429 waits for its next poll.
+  `lib/rpcFetch.ts` keeps an answer's body under the request timeout.
 - **Unread receipts** (`lib/receiptRead.ts`, `lib/minedTx.ts`). When the receipt of a sent
   transaction cannot be read (HTTP 429/503, timeout), the UI keeps "confirming" with the button disabled,
   shows a lasting notice with the explorer link and reads it again (2 s, 4 s, 8 s, then every 15 s). What

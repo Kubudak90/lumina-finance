@@ -285,6 +285,7 @@ export function IsolatedRepayModal({ pair, onClose }: { pair: `0x${string}`; onC
               apyLabel="Borrow APY"
               invalid={overShares ? "more than your debt" : walletShort ? "more than your wallet covers with the accrual margin" : null}
               stamp={read.stamp}
+              unconfirmed={read.failed}
             />
           )}
 

@@ -13,6 +13,7 @@ import {
   type IsolatedRisk,
   type Unavailable,
   type UnavailableReason,
+  unconfirmedHealth,
 } from "@/lib/risk";
 import { HealthFactorBar } from "@/components/common/HealthFactorBar";
 import { FreshnessStamp } from "@/components/common/FreshnessStamp";
@@ -129,20 +130,23 @@ export function CoreRiskSummary({
   apyLabel,
   invalid,
   stamp,
+  unconfirmed,
 }: {
   preview: CorePreview;
   apy: Decimal | undefined;
   apyLabel: string;
   invalid?: string | null;
   stamp: BlockStamp | undefined;
+  /** The latest read got no answer: the figures are older, so the after-state gets no "Safe". */
+  unconfirmed: boolean;
 }) {
   const after = preview.after;
   const afterHealth = formatHealth({ kind: "hf", healthFactor: coreHf(after) });
   const why = !after.available ? after.reason : !preview.before.available ? preview.before.reason : null;
   return (
     <Frame profile="core" title="Before → after">
-      <SummaryRow label="Health factor" before={coreHfText(preview.before)} after={coreHfText(after)} tone={STATUS_TONE[afterHealth.status]} />
-      <HealthFactorBar healthFactor={coreHf(after)} />
+      <SummaryRow label="Health factor" before={coreHfText(preview.before)} after={coreHfText(after)} tone={STATUS_TONE[(unconfirmed ? unconfirmedHealth(afterHealth) : afterHealth).status]} />
+      <HealthFactorBar healthFactor={coreHf(after)} unconfirmed={unconfirmed} />
       <SummaryRow label="Borrow limit used" before={coreLimitText(preview.before)} after={coreLimitText(after)} />
       <SummaryRow label="Liquidation price" before={coreLiqText(preview.before)} after={coreLiqText(after)} />
       <SummaryRow label={apyLabel} before={formatRate(apy)} />
@@ -170,6 +174,7 @@ export function IsolatedRiskSummary({
   apyLabel,
   invalid,
   stamp,
+  unconfirmed,
 }: {
   preview: IsolatedPreview;
   sides: IsolatedMarketSides;
@@ -177,14 +182,16 @@ export function IsolatedRiskSummary({
   apyLabel: string;
   invalid?: string | null;
   stamp: BlockStamp | undefined;
+  /** The latest read got no answer: the figures are older, so the after-state gets no "Safe". */
+  unconfirmed: boolean;
 }) {
   const { before, after } = preview;
   const afterHealth = formatHealth({ kind: "ltv", ltv: after.ltv, maxLTV: after.maxLTV });
   const max = after.maxLTV === undefined ? UNAVAILABLE : formatMaxLtvPercent(after.maxLTV);
   return (
     <Frame profile="isolated" title="Before → after">
-      <SummaryRow label={`LTV (max ${max})`} before={ltvText(before)} after={ltvText(after)} tone={STATUS_TONE[afterHealth.status]} />
-      <HealthFactorBar variant="ltv" ltv={after.ltv} maxLTV={after.maxLTV} />
+      <SummaryRow label={`LTV (max ${max})`} before={ltvText(before)} after={ltvText(after)} tone={STATUS_TONE[(unconfirmed ? unconfirmedHealth(afterHealth) : afterHealth).status]} />
+      <HealthFactorBar variant="ltv" ltv={after.ltv} maxLTV={after.maxLTV} unconfirmed={unconfirmed} />
       {after.stale && <p className="text-xs text-warning-strong" data-testid="price-stale">Price data stale: the pair oracle flags its price as bad.</p>}
       <SummaryRow
         label="Liquidation price"

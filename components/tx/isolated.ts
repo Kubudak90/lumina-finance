@@ -28,10 +28,11 @@ export type IsolatedOracleGate = "ok" | "bad" | "unreadable" | "loading";
 
 export function isolatedOracleGate(
   polledBadData: boolean | undefined,
-  read: Pick<IsolatedAccountRead, "state" | "settled">,
+  read: Pick<IsolatedAccountRead, "state" | "settled" | "failed">,
 ): IsolatedOracleGate {
   if (polledBadData === true || read.state.isBadData === true) return "bad";
-  if (polledBadData === undefined) return "unreadable";
+  // A failed read keeps its last price: too old to release collateral or to borrow against.
+  if (polledBadData === undefined || read.failed) return "unreadable";
   if (read.state.isBadData === undefined) return read.settled ? "unreadable" : "loading";
   return "ok";
 }

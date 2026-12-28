@@ -679,6 +679,15 @@ const display = (status: HealthStatus, value: string, gauge: number): HealthDisp
   gauge,
 });
 
+/**
+ * The same figure when the latest read behind it got no answer: it is shown, but it no longer says
+ * "Safe". A known "Liquidatable" stays, as in the overall status.
+ */
+export function unconfirmedHealth(health: HealthDisplay): HealthDisplay {
+  if (health.status === "liquidatable" || health.status === "unavailable") return health;
+  return { ...health, status: "unavailable", statusLabel: "Not confirmed" };
+}
+
 /** The one place that turns an HF or an isolated LTV into status, text and gauge fill. */
 export function formatHealth(input: HealthInput): HealthDisplay {
   if (input.kind === "hf") {

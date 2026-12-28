@@ -13,10 +13,12 @@ vi.mock("@/hooks/useUserPosition", () => ({
     useFakeVersion();
     return {
       positions: [
-        { asset: USDC, symbol: "USDC", decimals: 6, supplied: fake.data.supplied, borrowed: 0n, collateral: 0n, collateralEnabled: false },
+        { asset: USDC, symbol: "USDC", decimals: 6, supplied: fake.data.supplied, borrowed: fake.data.borrowed ?? 0n, collateral: 0n, collateralEnabled: false },
       ],
       accountData: undefined,
       stamp: undefined,
+      isError: fake.data.unanswered === true,
+      unconfirmed: fake.data.unanswered === true,
     };
   },
 }));
@@ -45,5 +47,17 @@ describe("WithdrawModal: 'withdraw all' intent (Codex #5)", () => {
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "100" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Withdraw USDC" })));
     expect(fake.sends.at(-1)?.args).toEqual([USDC, 100_000_000n, ALICE]);
+  });
+
+  it("the latest position read got no answer: waits while in debt, goes on without debt", () => {
+    render(<WithdrawModal asset={USDC} symbol="USDC" decimals={6} onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "100" } });
+    const button = screen.getByRole("button", { name: "Withdraw USDC" }) as HTMLButtonElement;
+    act(() => update((f) => void Object.assign(f.data, { unanswered: true, borrowed: 1n })));
+    expect(button.disabled).toBe(true);
+    expect(screen.getByTestId("position-unread").textContent).toMatch(/could not be read just now; withdrawing while in debt/);
+    act(() => update((f) => void (f.data.borrowed = 0n)));
+    expect(button.disabled).toBe(false);
+    expect(screen.queryByTestId("position-unread")).toBeNull();
   });
 });

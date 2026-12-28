@@ -14,7 +14,7 @@ import { useGuardStatus } from "@/hooks/useGuardStatus";
 import { TxButton } from "@/components/common/TxButton";
 import { FreshnessStamp } from "@/components/common/FreshnessStamp";
 import { GuardNotice } from "@/components/common/GuardNotice";
-import { AmountField, TxDialog, TxForm, TxSuccess, useTxErrorToast, useTxSuccessToast } from "@/components/tx/TxShell";
+import { AmountField, PositionUnreadNotice, TxDialog, TxForm, TxSuccess, useTxErrorToast, useTxSuccessToast } from "@/components/tx/TxShell";
 import { CoreRiskSummary, SummaryRow } from "@/components/tx/TxSummary";
 import { TxDetails } from "@/components/tx/TxDetails";
 import { CoreAfterState, previewCall } from "@/components/tx/AfterStates";
@@ -120,15 +120,18 @@ export function BorrowModal({ asset, symbol, decimals, onClose }: BorrowModalPro
               apyLabel="Borrow APY"
               invalid={overMax ? "more than you can borrow (LTV, liquidity or cap)" : null}
               stamp={core.stamp}
+              unconfirmed={core.unconfirmed}
             />
           )}
+
+          {core.positionFailed && <PositionUnreadNotice blocked="borrowing" />}
 
           <TxButton
             onClick={handleBorrow}
             isPending={tx.isPending}
             isSimulating={tx.isSimulating}
             isConfirming={tx.isConfirming}
-            disabled={!address || parsedAmount === 0n || overMax || !guard.borrowAllowed}
+            disabled={!address || parsedAmount === 0n || overMax || !guard.borrowAllowed || core.positionFailed}
           >
             {!guard.borrowAllowed ? "Borrowing blocked" : `Borrow ${symbol}`}
           </TxButton>

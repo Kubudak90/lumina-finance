@@ -104,6 +104,8 @@ export function useUserPosition() {
     stamp: readStamp(results),
     isLoading: !!address && query.isLoading,
     isError: query.isError,
+    /** The latest read got no answer: the balances are older, and an old 0 may not hold any more. */
+    unconfirmed: query.unconfirmed,
     refetch: query.refetch,
     isConnected: !!address,
   };

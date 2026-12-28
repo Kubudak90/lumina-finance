@@ -10,7 +10,6 @@ import { CollateralTable } from "@/components/portfolio/CollateralTable";
 import { IsolatedPositionsTable } from "@/components/portfolio/IsolatedPositionsTable";
 import { FreshnessBadge } from "@/components/portfolio/FreshnessBadge";
 import { UnreadBalances } from "@/components/portfolio/UnreadBalances";
-import { useRpcChainStatus } from "@/hooks/chain";
 import { useUserPosition } from "@/hooks/useUserPosition";
 import { useUserIsolatedPositions } from "@/hooks/useUserIsolatedPositions";
 import { useOraclePrices } from "@/hooks/useOraclePrices";
@@ -61,8 +60,7 @@ function luminaLegs(legs: AccountLegs): LuminaLegs | null {
 
 export default function PortfolioPage() {
   const { isConnected } = useAccount();
-  const rpc = useRpcChainStatus();
-  const { positions, accountData, stamp, isLoading: positionsLoading } = useUserPosition();
+  const { positions, accountData, stamp, isLoading: positionsLoading, unconfirmed } = useUserPosition();
   const {
     positions: isolatedPositions,
     incomplete: isolatedIncomplete,
@@ -70,6 +68,7 @@ export default function PortfolioPage() {
     conversionStamp,
     pairsStamp,
     isLoading: isolatedLoading,
+    unconfirmed: isolatedUnconfirmed,
   } = useUserIsolatedPositions();
   const healthFactor = accountData?.healthFactor;
   const { priceOf, stamp: priceStamp } = useOraclePrices();
@@ -88,8 +87,7 @@ export default function PortfolioPage() {
     );
   }
 
-  // Nothing is read until the RPC's chain is verified: that wait is loading, not a failed read.
-  if (positionsLoading || rpc.status === "checking") {
+  if (positionsLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] text-center">
         <h1 className="text-4xl font-bold tracking-tighter uppercase glow-text mb-4">Portfolio</h1>
@@ -106,11 +104,10 @@ export default function PortfolioPage() {
   const luminaStatus = chainFreshness(poolValuationStamp?.timestamp, now, STALE_AFTER_SECONDS);
   const isolatedStatus = chainFreshness(isolatedValuationStamp?.timestamp, now, STALE_AFTER_SECONDS);
 
-  // When the RPC check failed the last answers are kept, but nobody knows whether an old "none" still holds.
-  const rpcDown = rpc.status !== "ok";
-  // Assets whose balance was not read: named under their table, never shown as "none".
+  // Assets whose balance was not read, or an old 0 that could not be confirmed: named under their
+  // table, never shown as "none".
   const unread = (key: "supplied" | "borrowed" | "collateral") =>
-    positions.filter((p) => p[key] === undefined || (rpcDown && p[key] === 0n)).map((p) => p.symbol);
+    positions.filter((p) => p[key] === undefined || (unconfirmed && p[key] === 0n)).map((p) => p.symbol);
 
   const supplies = positions
     .filter((p): p is typeof p & { supplied: bigint } => p.supplied !== undefined && p.supplied > 0n)
@@ -157,7 +154,7 @@ export default function PortfolioPage() {
           <FreshnessBadge source="Isolated" status={isolatedStatus} detail="on-chain" />
           {healthFactor !== undefined && (
             <div className="w-64">
-              <HealthFactorBar healthFactor={healthFactor} />
+              <HealthFactorBar healthFactor={healthFactor} unconfirmed={unconfirmed} />
             </div>
           )}
         </div>
@@ -238,7 +235,7 @@ export default function PortfolioPage() {
             <p className="text-sm text-warning-strong" data-testid="isolated-unavailable">
               Isolated positions unavailable: a position read failed, so totals are not shown.
             </p>
-          ) : rpcDown && isolatedPositions.length === 0 ? (
+          ) : isolatedUnconfirmed && isolatedPositions.length === 0 ? (
             <p className="text-sm text-warning-strong" data-testid="isolated-unread">
               Could not read your isolated positions. This does not mean you have none.
             </p>

@@ -14,12 +14,14 @@ import {
   type Abi,
   type BaseError,
   type Hex,
+  HttpRequestError,
+  ContractFunctionExecutionError,
 } from "viem";
 import { getCallError, getTransactionError } from "viem/utils";
 import aaveErrors from "../test/fixtures/aave-errors.json";
 import pairErrors from "../test/fixtures/pair-errors.json";
 import reverts from "../test/fixtures/revert-data.json";
-import { ISOLATED_PAIR_ABI, POOL_ABI } from "./abis";
+import { ERC20_ABI, ISOLATED_PAIR_ABI, POOL_ABI } from "./abis";
 import { AAVE_ERRORS, EXCEEDS_BALANCE_MESSAGE, NONCE_MESSAGE, decodeRevert, describeTxError, type TxErrorContext } from "./txErrors";
 
 const ERROR_STRING_ABI = [{ type: "error", name: "Error", inputs: [{ name: "message", type: "string" }] }] as const;
@@ -523,6 +525,16 @@ describe("fallbacks", () => {
   it("a pair custom error on the core venue is not mapped through the Aave table", () => {
     const c = reverts.cases.find((x) => x.name.startsWith("pair borrowAsset over max LTV"))!;
     expect(decodeRevert(viemRevert(c.data as Hex, "core", "borrow"), "core")).toMatchObject({ kind: "unknown" });
+  });
+
+  it("over the RPC's rate limit it says so and what to do (FE-LIVE-4)", () => {
+    const refused = new HttpRequestError({ url: "https://rpc.test", status: 429 });
+    const err = new ContractFunctionExecutionError(refused, {
+      abi: ERC20_ABI,
+      functionName: "approve",
+      args: ["0x0000000000000000000000000000000000000001", 1n],
+    });
+    expect(describeTxError(err, ctx())).toBe("The network's RPC is limiting requests. Wait a minute, then try again.");
   });
 
   it("a non-revert error keeps its short text; nothing yields an empty string", () => {

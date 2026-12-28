@@ -54,6 +54,11 @@ interface LiquidateModalProps {
   /** The borrower's position could not be read now: not being listed says nothing about it then. */
   positionUnread?: boolean;
   /**
+   * The borrower's health factor is at or above 1.0. Without that, a borrower that is not listed has
+   * lost this debt or this collateral (F3).
+   */
+  healthy: boolean;
+  /**
    * The borrower is listed but its liquidation limit cannot be computed now (a price or reserve
    * config read failed): the stale limit is not used, the action is disabled.
    */
@@ -80,6 +85,7 @@ export function LiquidateModal({
   collateralLimited,
   liquidatable,
   positionUnread = false,
+  healthy,
   limitUnavailable = false,
   onClose,
 }: LiquidateModalProps) {
@@ -87,6 +93,7 @@ export function LiquidateModal({
   const [notice, setNotice] = useState<string | null>(null);
   const readNow = useLuminaReader();
   const actionable = liquidatable && !limitUnavailable;
+  const pairGone = `the borrower's ${debtSymbol} debt or ${collateralSymbol} collateral is gone`;
   const { address } = useAccount();
   const pool = LUMINA.contracts.pool;
   const wallet = useWalletBalance(debtAsset);
@@ -126,7 +133,9 @@ export function LiquidateModal({
           ? "the liquidation limit could not be read"
           : positionUnread
             ? "the borrower's position could not be read"
-            : "the borrower is no longer liquidatable",
+            : healthy
+              ? "the borrower is no longer liquidatable"
+              : pairGone,
       );
     }
     const walletNow = await wallet.fetchNow();
@@ -252,7 +261,9 @@ export function LiquidateModal({
             <TxNotice testId="not-liquidatable">
               {positionUnread
                 ? "The borrower's position could not be read. Liquidating is disabled until it can."
-                : "This borrower is no longer liquidatable (health factor at or above 1.0)."}
+                : healthy
+                  ? "This borrower is no longer liquidatable (health factor at or above 1.0)."
+                  : `Nothing left to liquidate here: ${pairGone}.`}
             </TxNotice>
           )}
           {liquidatable && limitUnavailable && (
