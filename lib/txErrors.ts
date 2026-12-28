@@ -33,7 +33,9 @@ export type TxAction =
   | "lend"
   | "addCollateral"
   | "removeCollateral"
-  | "approve";
+  | "approve"
+  | "wrap"
+  | "unwrap";
 
 export interface TxErrorContext {
   venue: TxVenue;

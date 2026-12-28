@@ -6,18 +6,13 @@
  * prompt. The real hook, with wagmi's write and simulate controlled by the test.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { encodeFunctionData } from "viem";
 import { ERC20_ABI } from "@/lib/abis";
-import { TransactionCancelledError, TransactionReplacedError, type ReplacementEventLike } from "@/lib/txReplacement";
-
-const receiptListeners = new Set<() => void>();
-function notifyReceipt() {
-  ctl.receiptVersion += 1;
-  for (const l of [...receiptListeners]) l();
-}
+import type { MinedTx } from "@/lib/minedTx";
+import { TransactionCancelledError, TransactionReplacedError } from "@/lib/txReplacement";
 
 const ctl = vi.hoisted(() => ({
   resolveSimulate: null as null | (() => void),
@@ -27,9 +22,9 @@ const ctl = vi.hoisted(() => ({
   lastWriteParams: null as null | Record<string, unknown>,
   estimatedGas: 240_000n,
   estimateCalls: 0,
-  receiptVersion: 0,
   receiptData: undefined as undefined | { transactionHash: `0x${string}`; status: "success" | "reverted"; blockNumber: bigint; logs: readonly unknown[] },
-  onReplaced: undefined as undefined | ((info: ReplacementEventLike) => void),
+  /** What lib/minedTx.ts finds for the sent hash. */
+  mined: null as MinedTx | null,
 }));
 
 vi.mock("wagmi", () => ({
@@ -42,22 +37,9 @@ vi.mock("wagmi", () => ({
     },
   }),
   useConfig: () => ({ getClient: () => ({ chain: { id: 19529 } }) }),
-  useWaitForTransactionReceipt: (params: { onReplaced?: (info: ReplacementEventLike) => void }) => {
-    useSyncExternalStore(
-      (l) => {
-        receiptListeners.add(l);
-        return () => receiptListeners.delete(l);
-      },
-      () => ctl.receiptVersion,
-      () => ctl.receiptVersion,
-    );
-    ctl.onReplaced = params?.onReplaced;
-    return {
-      data: ctl.receiptData,
-      isLoading: false,
-      isSuccess: ctl.receiptData?.status === "success",
-      error: null,
-    };
+  useWaitForTransactionReceipt: (params: { hash?: string }) => {
+    const data = params.hash && params.hash === ctl.receiptData?.transactionHash ? ctl.receiptData : undefined;
+    return { data, isLoading: false, isSuccess: data?.status === "success", error: null };
   },
   useWriteContract: () => {
     const [isPending, setPending] = useState(false);
@@ -88,6 +70,8 @@ vi.mock("wagmi/actions", () => ({
       ctl.resolveSimulate = () => resolve({ request: { address: "0x0000000000000000000000000000000000000001", abi: [], functionName: "supply", args: [] } });
     }),
 }));
+vi.mock("@/lib/minedTx", () => ({ minedTxFinder: () => async () => ctl.mined }));
+vi.mock("@/lib/receiptRead", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/receiptRead")>()), RECEIPT_POLL_MS: 10 }));
 vi.mock("@/lib/deployments", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/deployments")>()), isDeployed: () => true }));
 vi.mock("@/lib/chains", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/chains")>()), rpcUrlFor: () => "https://rpc.test" }));
 
@@ -201,7 +185,7 @@ describe("useLuminaWrite: replaced transactions (N-FE-02 / F8)", () => {
     ctl.resolveSimulate = null;
     ctl.resolveWrite = null;
     ctl.receiptData = undefined;
-    ctl.onReplaced = undefined;
+    ctl.mined = null;
     const rendered = renderHook(() => ({ write: useLuminaWrite(), rpc: useRpcChainStatus() }), { wrapper });
     await waitFor(() => expect(rendered.result.current.rpc.status).toBe("ok"));
     let sent!: Promise<unknown>;
@@ -223,16 +207,17 @@ describe("useLuminaWrite: replaced transactions (N-FE-02 / F8)", () => {
 
   it("same call repeated (repriced) → success carrying the verified replacement receipt and hash", async () => {
     const { result } = await sendApprove();
-    expect(ctl.onReplaced).toBeTypeOf("function");
-    act(() => {
-      ctl.onReplaced!({
+    expect(result.current.write.isConfirming).toBe(true);
+    ctl.receiptData = { transactionHash: H2, status: "success", blockNumber: 201n, logs: [] };
+    ctl.mined = {
+      hash: H2,
+      replacement: {
         reason: "repriced",
         replacedTransaction: { hash: H1, from: ALICE, to: TOKEN, value: 0n, input: APPROVE_100 },
         transaction: { hash: H2, from: ALICE, to: TOKEN, value: 0n, input: APPROVE_100 },
-      });
-      ctl.receiptData = { transactionHash: H2, status: "success", blockNumber: 201n, logs: [] };
-      notifyReceipt();
-    });
+      },
+    };
+    await waitFor(() => expect(result.current.write.isConfirming).toBe(false));
     expect(result.current.write.isSuccess).toBe(true);
     expect(result.current.write.isCancelled).toBe(false);
     expect(result.current.write.hash).toBe(H2);
@@ -243,15 +228,16 @@ describe("useLuminaWrite: replaced transactions (N-FE-02 / F8)", () => {
 
   it("cancellation (0-value self-transfer) → cancelled, never success", async () => {
     const { result } = await sendApprove();
-    act(() => {
-      ctl.onReplaced!({
+    ctl.receiptData = { transactionHash: H2, status: "success", blockNumber: 202n, logs: [] };
+    ctl.mined = {
+      hash: H2,
+      replacement: {
         reason: "cancelled",
         replacedTransaction: { hash: H1, from: ALICE, to: TOKEN, value: 0n, input: APPROVE_100 },
         transaction: { hash: H2, from: ALICE, to: ALICE, value: 0n, input: "0x" },
-      });
-      ctl.receiptData = { transactionHash: H2, status: "success", blockNumber: 202n, logs: [] };
-      notifyReceipt();
-    });
+      },
+    };
+    await waitFor(() => expect(result.current.write.isConfirming).toBe(false));
     expect(result.current.write.isSuccess).toBe(false);
     expect(result.current.write.isCancelled).toBe(true);
     expect(result.current.write.receipt).toBeUndefined();
@@ -260,15 +246,16 @@ describe("useLuminaWrite: replaced transactions (N-FE-02 / F8)", () => {
 
   it("changed calldata → failure (TransactionReplacedError), never success", async () => {
     const { result } = await sendApprove();
-    act(() => {
-      ctl.onReplaced!({
+    ctl.receiptData = { transactionHash: H2, status: "success", blockNumber: 203n, logs: [] };
+    ctl.mined = {
+      hash: H2,
+      replacement: {
         reason: "replaced",
         replacedTransaction: { hash: H1, from: ALICE, to: TOKEN, value: 0n, input: APPROVE_100 },
         transaction: { hash: H2, from: ALICE, to: TOKEN, value: 0n, input: APPROVE_999 },
-      });
-      ctl.receiptData = { transactionHash: H2, status: "success", blockNumber: 203n, logs: [] };
-      notifyReceipt();
-    });
+      },
+    };
+    await waitFor(() => expect(result.current.write.isConfirming).toBe(false));
     expect(result.current.write.isSuccess).toBe(false);
     expect(result.current.write.isCancelled).toBe(false);
     expect(result.current.write.receipt).toBeUndefined();

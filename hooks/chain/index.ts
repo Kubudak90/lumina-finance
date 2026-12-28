@@ -6,8 +6,9 @@
  * (19529), whatever chain the wallet is on (FE-03), and nothing reads, simulates or writes until
  * the configured RPC has answered eth_chainId = 19529 (Codex r1 #1).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   useAccount,
   useConfig,
@@ -30,6 +31,9 @@ import { estimateContractGas } from "viem/actions";
 import { LUMINA_CHAIN_ID, isDeployed } from "@/lib/deployments";
 import { NETWORK_NAME, rpcUrlFor } from "@/lib/chains";
 import { executePinnedWrite, pinChainId, pinContracts, type WriteRequest } from "@/lib/chainPin";
+import { explorerToastAction } from "@/lib/explorer";
+import { minedTxFinder, type MinedTxClient } from "@/lib/minedTx";
+import { isReceiptUnread, receiptFailure, receiptRetryDelay, RECEIPT_POLL_MS } from "@/lib/receiptRead";
 import { parseChainId } from "@/lib/rpcGuard";
 import { describeWrite, type TxPreview } from "@/lib/txPreview";
 import { classifyReplacement, resolveWriteReceipt, type ExpectedCall, type VerifiedReplacement } from "@/lib/txReplacement";
@@ -175,8 +179,45 @@ class UnmountedBeforeWalletError extends Error {
 }
 
 /**
+ * While the receipt of a sent transaction cannot be read, one lasting toast says so and links to
+ * the transaction. It goes away when the outcome is known. It stays if the dialog is closed first:
+ * the transaction is still out there, and the link is the way to check it.
+ */
+function useUnreadReceiptToast(hash: `0x${string}` | undefined, unread: boolean, settled: boolean) {
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hash) return;
+    const id = `receipt-unread-${hash}`;
+    if (settled) {
+      if (shown.current === id) toast.dismiss(id);
+      shown.current = null;
+      return;
+    }
+    if (!unread || shown.current === id) return;
+    shown.current = id;
+    const action = explorerToastAction(hash);
+    toast.warning("Transaction sent, result not known yet", {
+      id,
+      duration: Infinity,
+      closeButton: true,
+      description: `The network did not answer when we checked. Look at the transaction before you send it again.${action ? "" : ` Hash: ${hash}`}`,
+      action,
+    });
+  }, [hash, unread, settled]);
+}
+
+/** The last look for a sent transaction: what was mined, if anything, and how many looks failed in a row. */
+interface MinedLook {
+  mined: { hash: `0x${string}`; replacement: VerifiedReplacement | null } | null;
+  failures: number;
+}
+
+/**
  * Validate → simulate on the Lumina chain → send with `chainId` → await the receipt on the Lumina
  * chain → invalidate reads. `send` resolves to the transaction hash (undefined on failure).
+ * A receipt that cannot be read is read again until it can: the transaction stays "confirming" (its
+ * button busy) and is never reported as failed, because it may be mined (lib/receiptRead.ts,
+ * lib/minedTx.ts). An outcome, once known, is final: the receipt is not read again.
  * A send whose component unmounted while it simulated opens no wallet prompt and resolves to
  * undefined (U4 review r1 #4): closing a dialog during "Simulating…" sends nothing.
  */
@@ -187,21 +228,62 @@ export function useLuminaWrite() {
   const rpc = useRpcChainStatus();
   const queryClient = useQueryClient();
   const write = useWriteContract();
-  const [replacement, setReplacement] = useState<VerifiedReplacement | null>(null);
   const expectedCallsRef = useRef<Map<string, ExpectedCall>>(new Map());
   const pendingCallRef = useRef<ExpectedCall | undefined>(undefined);
+  const sentHash = write.data;
+  const rpcOk = rpc.status === "ok";
   // Receipts are read from the RPC too: only while its chain is verified (Gemini r2 m1).
-  // Replacement receipts (N-FE-02 / F8) are classified by onReplaced before resolving.
-  const receipt = useWaitForTransactionReceipt({
-    hash: write.data,
-    chainId: LUMINA_CHAIN_ID,
-    onReplaced: (info) => {
-      const origHash = info.replacedTransaction.hash.toLowerCase();
-      const expected = expectedCallsRef.current.get(origHash) ?? pendingCallRef.current;
-      setReplacement(classifyReplacement(info, expected));
+  // First which transaction was mined, the sent one or a replacement (N-FE-02 / F8), then its receipt.
+  const findMined = useMemo(
+    () => (publicClient && sentHash ? minedTxFinder(publicClient as unknown as MinedTxClient, sentHash) : undefined),
+    [publicClient, sentHash],
+  );
+  // A failed look is an answer too (`failures`, in a row): react-query's own retry stops while the tab
+  // is hidden, which it is when a wallet app is in front.
+  const { data: look } = useQuery({
+    queryKey: ["lumina", "mined-tx", LUMINA_CHAIN_ID, sentHash],
+    queryFn: async ({ client, queryKey }): Promise<MinedLook> => {
+      const last = client.getQueryData<MinedLook>(queryKey);
+      if (last?.mined) return last;
+      try {
+        const found = await findMined!();
+        if (!found?.replacement) return { mined: found && { hash: found.hash, replacement: null }, failures: 0 };
+        const expected = expectedCallsRef.current.get(sentHash!.toLowerCase()) ?? pendingCallRef.current;
+        return { mined: { hash: found.hash, replacement: classifyReplacement(found.replacement, expected) }, failures: 0 };
+      } catch {
+        return { mined: null, failures: (last?.failures ?? 0) + 1 };
+      }
     },
-    query: { enabled: rpc.status === "ok" && !!write.data },
+    enabled: rpcOk && !!findMined,
+    networkMode: "always", // offline is a failed look
+    refetchInterval: ({ state: { data } }) =>
+      data?.mined ? false : data?.failures ? receiptRetryDelay(data.failures - 1) : RECEIPT_POLL_MS,
+    refetchIntervalInBackground: true,
   });
+  const mined = look?.mined;
+  /** The sent transaction whose outcome is known. */
+  const [settledHash, setSettledHash] = useState<`0x${string}` | null>(null);
+  const receipt = useWaitForTransactionReceipt({
+    hash: mined?.hash,
+    chainId: LUMINA_CHAIN_ID,
+    // It is mined: its receipt is there, or this node is behind.
+    checkReplacement: false,
+    timeout: 10_000,
+    query: {
+      // A settled receipt is not read again: a failing re-read would turn a known revert into "unknown".
+      enabled: rpcOk && !!mined && settledHash !== sentHash,
+      networkMode: "always",
+      retry: (_count: number, error: Error) => isReceiptUnread(error),
+      retryDelay: receiptRetryDelay,
+    },
+  });
+  // One Error object per receipt error: the error toast shows each new object once.
+  const failure = useMemo(() => receiptFailure(receipt.error), [receipt.error]);
+  const awaitingReceipt = !!sentHash && receipt.data === undefined && failure === null;
+  if (sentHash && !awaitingReceipt && settledHash !== sentHash) setSettledHash(sentHash);
+  // Two failures in a row: a node that is one block behind is not worth a lasting notice.
+  const receiptUnread = awaitingReceipt && (!rpcOk || (look?.failures ?? 0) > 1 || receipt.failureCount > 1);
+  useUnreadReceiptToast(sentHash, receiptUnread, !awaitingReceipt);
   const [preview, setPreview] = useState<TxPreview | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [simulationError, setSimulationError] = useState<Error | null>(null);
@@ -209,19 +291,25 @@ export function useLuminaWrite() {
   // when the simulation resolves before the passive effects run.
   const mountedRef = useMountedRef();
 
-  const resolved = resolveWriteReceipt({
-    sentHash: write.data,
-    receipt: receipt.data
-      ? {
-          transactionHash: receipt.data.transactionHash,
-          status: receipt.data.status,
-          blockNumber: receipt.data.blockNumber,
-          logs: receipt.data.logs,
-        }
-      : undefined,
-    receiptError: receipt.error ?? null,
-    replacement,
-  });
+  const replacement = mined?.replacement ?? null;
+  // Memoized for the same reason as `failure`: a cancellation is one Error object, shown once.
+  const resolved = useMemo(
+    () =>
+      resolveWriteReceipt({
+        sentHash,
+        receipt: receipt.data
+          ? {
+              transactionHash: receipt.data.transactionHash,
+              status: receipt.data.status,
+              blockNumber: receipt.data.blockNumber,
+              logs: receipt.data.logs,
+            }
+          : undefined,
+        receiptError: failure,
+        replacement,
+      }),
+    [sentHash, receipt.data, failure, replacement],
+  );
 
   useEffect(() => {
     if (!resolved.isSuccess) return;
@@ -232,7 +320,6 @@ export function useLuminaWrite() {
     async (request: WriteRequest): Promise<`0x${string}` | undefined> => {
       setSimulating(true);
       setSimulationError(null);
-      setReplacement(null);
       setPreview(describeWrite(request as Parameters<typeof describeWrite>[0]));
       let expectedCall: ExpectedCall | undefined;
       try {
@@ -302,17 +389,15 @@ export function useLuminaWrite() {
     [address, walletChainId, config, publicClient, write, rpc.rpcChainId, mountedRef],
   );
 
-  const reset = useCallback(() => {
-    setReplacement(null);
-    write.reset();
-  }, [write]);
+  const reset = useCallback(() => write.reset(), [write]);
 
   return {
     send,
     preview,
     isSimulating: simulating,
     isPending: write.isPending,
-    isConfirming: receipt.isLoading,
+    /** Sent, and its outcome is not known yet (also while the receipt cannot be read). */
+    isConfirming: awaitingReceipt,
     isSuccess: resolved.isSuccess,
     isCancelled: resolved.isCancelled,
     replacementKind: resolved.replacementKind,
@@ -326,8 +411,8 @@ export function useLuminaWrite() {
      */
     receipt: resolved.receipt,
     /**
-     * The receipt of `hash` could not be read, reverted, was cancelled, or was replaced by a
-     * different call: the transaction will not report success.
+     * The transaction reverted, was cancelled, or was replaced by a different call: it will not
+     * report success. A receipt that could not be read is not an error (see `isConfirming`).
      */
     receiptError: resolved.receiptError,
     error: simulationError ?? write.error ?? resolved.receiptError,

@@ -9,12 +9,13 @@ const state = vi.hoisted(() => ({
   rpcChainIdHex: "0x4c49",
   readContractsSpy: [] as Array<{ query?: { enabled?: boolean; refetchInterval?: unknown } }>,
   receiptSpy: [] as Array<{ query?: { enabled?: boolean } }>,
+  receiptReads: 0,
   wagmiRefetchCalls: 0,
 }));
 
 vi.mock("wagmi", () => ({
   useAccount: () => ({ address: "0x000000000000000000000000000000000000a11c", chainId: state.chainId, isConnected: true }),
-  usePublicClient: () => ({ request: async () => state.rpcChainIdHex }),
+  usePublicClient: () => ({ request: async () => state.rpcChainIdHex, getTransactionReceipt: async () => ((state.receiptReads += 1), {}) }),
   useConfig: () => ({}),
   useReadContract: () => ({
     data: 7n,
@@ -67,6 +68,7 @@ beforeEach(() => {
   state.rpcChainIdHex = "0x4c49";
   state.readContractsSpy = [];
   state.receiptSpy = [];
+  state.receiptReads = 0;
   state.wagmiRefetchCalls = 0;
 });
 afterEach(() => cleanup());
@@ -161,10 +163,18 @@ describe("receipts and explicit refetches are gated on the RPC chain (Gemini r2 
     });
     expect(state.receiptSpy.length).toBeGreaterThan(0);
     expect(state.receiptSpy.every((p) => p.query?.enabled === false)).toBe(true);
+    expect(state.receiptReads).toBe(0);
   });
 
-  it("…and is polled with a verified RPC", async () => {
-    renderHook(() => useLuminaWrite(), { wrapper });
+  it("…and is polled with a verified RPC, until its chain is no longer verified", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderHook(() => useLuminaWrite(), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
     await waitFor(() => expect(state.receiptSpy.at(-1)?.query?.enabled).toBe(true));
+    expect(state.receiptReads).toBe(1);
+    state.rpcChainIdHex = "0x1";
+    await act(async () => void (await client.invalidateQueries({ queryKey: ["lumina", "rpc-chain-id"] })));
+    await waitFor(() => expect(state.receiptSpy.at(-1)?.query?.enabled).toBe(false));
   });
 });

@@ -917,4 +917,31 @@ export const MULTICALL3_ABI = [
     inputs: [],
     outputs: [{ name: "timestamp", type: "uint256" }],
   },
+  {
+    name: "getEthBalance",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "addr", type: "address" }],
+    outputs: [{ name: "balance", type: "uint256" }],
+  },
+] as const;
+
+// -----------------------------------------------------------------------------
+// WETH9: the wrapped native token (the ERC-20 part is ERC20_ABI)
+// -----------------------------------------------------------------------------
+export const WETH9_ABI = [
+  {
+    name: "deposit",
+    type: "function",
+    stateMutability: "payable",
+    inputs: [],
+    outputs: [],
+  },
+  {
+    name: "withdraw",
+    type: "function",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "wad", type: "uint256" }],
+    outputs: [],
+  },
 ] as const;

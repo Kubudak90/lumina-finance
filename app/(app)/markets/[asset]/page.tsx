@@ -11,6 +11,7 @@ import { BorrowModal } from "@/components/actions/BorrowModal";
 import { WithdrawModal } from "@/components/actions/WithdrawModal";
 import { RepayModal } from "@/components/actions/RepayModal";
 import { EnableCollateralModal } from "@/components/actions/EnableCollateralModal";
+import { WrapEthModal } from "@/components/actions/WrapEthModal";
 import { GuardNotice } from "@/components/common/GuardNotice";
 import { useAllMarkets } from "@/hooks/useAllMarkets";
 import { useUserCollateralStatus } from "@/hooks/useUserCollateralStatus";
@@ -22,7 +23,7 @@ import { formatApy } from "@/lib/format";
 import { coreApy } from "@/lib/risk";
 import { formatUsd, usdValue } from "@/lib/prices";
 import { INTEREST_RATE_STRATEGY_V2_ABI } from "@/lib/abis";
-import { LUMINA } from "@/lib/deployments";
+import { LUMINA, isWrappedNative } from "@/lib/deployments";
 import { curveStrategy } from "@/lib/strategy";
 
 const RAY = 1e27;
@@ -56,7 +57,7 @@ export default function MarketDetailPage() {
     { enabled: !!market && !!strategy, policy: QUERY.market },
   );
 
-  const [modal, setModal] = useState<"supply" | "borrow" | "withdraw" | "repay" | "collateral" | null>(null);
+  const [modal, setModal] = useState<"supply" | "borrow" | "withdraw" | "repay" | "collateral" | "wrap" | null>(null);
 
   if (!market) {
     return <div className="text-muted-foreground">Market not found</div>;
@@ -79,12 +80,14 @@ export default function MarketDetailPage() {
 
   // FE-13: no invented curve; show "unavailable" when the strategy cannot be read.
   const strategyValues = [0, 1, 2, 3].map((i) => resultAt<bigint>(strategyRead.results, i));
-  const chartParams = strategy !== null && util !== undefined && strategyValues.every((v) => v !== undefined)
+  const reserveFactorBps = cfg?.reserveFactor;
+  const chartParams = strategy !== null && util !== undefined && reserveFactorBps !== undefined && strategyValues.every((v) => v !== undefined)
     ? {
         baseRate: Number(strategyValues[0]) / RAY,
         slope1: Number(strategyValues[1]) / RAY,
         slope2: Number(strategyValues[2]) / RAY,
         optimalUtil: Number(strategyValues[3]) / RAY,
+        reserveFactorBps,
       }
     : null;
 
@@ -176,6 +179,14 @@ export default function MarketDetailPage() {
               >
                 {isCollateralEnabled(market.asset) ? "Disable Collateral" : "Enable as Collateral"}
               </button>
+              {isWrappedNative(market.symbol) && (
+                <button
+                  className="h-12 border border-accent/30 text-accent text-[10px] uppercase tracking-wider hover:bg-accent hover:text-accent-foreground col-span-2 transition-colors"
+                  onClick={() => setModal("wrap")}
+                >
+                  Wrap or Unwrap {LUMINA.nativeCurrency.symbol}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -208,6 +219,14 @@ export default function MarketDetailPage() {
       )}
       {modal === "repay" && (
         <RepayModal
+          asset={market.asset}
+          symbol={market.symbol}
+          decimals={market.decimals}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "wrap" && (
+        <WrapEthModal
           asset={market.asset}
           symbol={market.symbol}
           decimals={market.decimals}

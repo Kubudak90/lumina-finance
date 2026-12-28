@@ -9,6 +9,7 @@ const spies = vi.hoisted(() => ({
   chainCheckedTransport: vi.fn((...args: [unknown, number]) => (args.length === 2 ? "CHECKED_TRANSPORT" : "")),
   http: vi.fn((url: string) => `HTTP(${url})`),
   params: { asset: "usdc" },
+  chart: vi.fn(),
 }));
 
 vi.mock("@/hooks/chain", async () => (await import("../support/fakeChain")).chainModule);
@@ -52,7 +53,12 @@ vi.mock("@/hooks/useOraclePrices", () => ({
 vi.mock("@/hooks/useUserCollateralStatus", () => ({ useUserCollateralStatus: () => ({ isCollateralEnabled: () => false }) }));
 vi.mock("@/hooks/useGuardStatus", () => ({ useGuardStatus: () => ({ key: "OK", borrowAllowed: true, message: "", marketId: 0, isLoading: false }) }));
 vi.mock("@/hooks/useIsolatedPairs", () => ({ useIsolatedPairs: () => ({ pairs: [], isLoading: false }) }));
-vi.mock("@/components/markets/RateCurveChart", () => ({ RateCurveChart: () => <div data-testid="rate-curve" /> }));
+vi.mock("@/components/markets/RateCurveChart", () => ({
+  RateCurveChart: (props: object) => {
+    spies.chart(props);
+    return <div data-testid="rate-curve" />;
+  },
+}));
 
 const OTHER_STRATEGY = addr(0x999);
 const marketInfo = (strategy: `0x${string}` | undefined) => ({
@@ -81,6 +87,7 @@ beforeEach(() => {
   resetFake();
   spies.getDefaultConfig.mockClear();
   spies.chainCheckedTransport.mockClear();
+  spies.chart.mockClear();
 });
 afterEach(() => cleanup());
 
@@ -118,6 +125,17 @@ describe("market page reads only the manifest's rate strategy (Codex #2 / Gemini
     expect(strategyCalls().every((c) => c.address === STRATEGY)).toBe(true);
     expect(strategyCalls().length).toBeGreaterThan(0);
     expect(screen.getByTestId("rate-curve")).toBeTruthy();
+  });
+
+  it("the curve gets the reserve's own reserve factor; without its config there is no curve", () => {
+    const market = marketInfo(STRATEGY);
+    fake.data.market = { ...market, config: { ...market.config, reserveFactor: 1500 } };
+    fake.multicall = (calls) => calls.map(() => ({ status: "success", result: 10n ** 25n }) as CallResult);
+    render(<MarketDetailPage />);
+    expect(spies.chart.mock.lastCall![0]).toMatchObject({ reserveFactorBps: 1500 });
+    act(() => update((f) => void (f.data.market = { ...market, config: undefined })));
+    expect(screen.queryByTestId("rate-curve")).toBeNull();
+    expect(screen.getByText("Rate curve unavailable")).toBeTruthy();
   });
 });
 

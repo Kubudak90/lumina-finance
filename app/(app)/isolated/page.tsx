@@ -11,11 +11,13 @@ import { IsolatedWithdrawModal } from "@/components/actions/IsolatedWithdrawModa
 import { IsolatedRepayModal } from "@/components/actions/IsolatedRepayModal";
 import { IsolatedRemoveCollateralModal } from "@/components/actions/IsolatedRemoveCollateralModal";
 import { IsolatedAddCollateralModal } from "@/components/actions/IsolatedAddCollateralModal";
+import { WrapEthModal } from "@/components/actions/WrapEthModal";
 import { FreshnessStamp } from "@/components/common/FreshnessStamp";
 import { GuardNotice } from "@/components/common/GuardNotice";
 import { DeploymentNotice } from "@/components/common/DeploymentNotice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOraclePrices } from "@/hooks/useOraclePrices";
+import { LUMINA, isWrappedNative } from "@/lib/deployments";
 import { oldestStamp } from "@/lib/valuation";
 import { collateralPerWholeAsset, formatUsd, isolatedCollateralUsd, usdValue } from "@/lib/prices";
 import { formatApy, formatPairPrice, formatTokenAmount } from "@/lib/format";
@@ -99,16 +101,28 @@ export default function IsolatedPage() {
     deployedPositions.length > 0 ? [stamp, conversionStamp, pairsStamp, priceStamp] : [stamp, conversionStamp, pairsStamp],
   );
   const [modal, setModal] = useState<ModalState>(null);
+  const [wrapOpen, setWrapOpen] = useState(false);
+  const wrappedNative = LUMINA.coreMarkets.find((m) => isWrappedNative(m.symbol));
 
   return (
     <div className="space-y-6">
       <DeploymentNotice />
       <GuardNotice venue="isolated" />
-      <div className="animate-in">
-        <h1 className="text-4xl font-bold tracking-tighter uppercase glow-text mb-1">Isolated Markets</h1>
-        <p className="text-muted-foreground text-sm">
-          Risk-isolated lending pairs with independent collateral
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3 animate-in">
+        <div>
+          <h1 className="text-4xl font-bold tracking-tighter uppercase glow-text mb-1">Isolated Markets</h1>
+          <p className="text-muted-foreground text-sm">
+            Risk-isolated lending pairs with independent collateral
+          </p>
+        </div>
+        {wrappedNative && (
+          <button
+            className="h-9 px-4 border border-accent/30 text-accent text-[10px] font-mono uppercase tracking-wider hover:bg-accent hover:text-accent-foreground transition-colors"
+            onClick={() => setWrapOpen(true)}
+          >
+            Wrap or Unwrap {LUMINA.nativeCurrency.symbol}
+          </button>
+        )}
       </div>
 
       <div className="animate-in-delay-1">
@@ -377,6 +391,14 @@ export default function IsolatedPage() {
       {modal?.type === "repay" && <IsolatedRepayModal pair={modal.pair} onClose={() => setModal(null)} />}
       {modal?.type === "removeCollateral" && <IsolatedRemoveCollateralModal pair={modal.pair} onClose={() => setModal(null)} />}
       {modal?.type === "addCollateral" && <IsolatedAddCollateralModal pair={modal.pair} onClose={() => setModal(null)} />}
+      {wrapOpen && wrappedNative && (
+        <WrapEthModal
+          asset={wrappedNative.asset}
+          symbol={wrappedNative.symbol}
+          decimals={wrappedNative.decimals}
+          onClose={() => setWrapOpen(false)}
+        />
+      )}
     </div>
   );
 }

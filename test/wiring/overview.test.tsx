@@ -276,7 +276,11 @@ function seed() {
 }
 
 type Iso = { positions: ReturnType<typeof p1Position>[]; unknownPairs: string[]; incomplete: boolean };
-type Core = { eMode: bigint | undefined; accountData: Record<string, bigint> | undefined };
+type Core = {
+  eMode: bigint | undefined;
+  accountData: Record<string, bigint> | undefined;
+  positions: { symbol: string; supplied?: bigint; borrowed?: bigint; collateral?: bigint }[];
+};
 
 beforeEach(() => {
   resetFake();
@@ -542,6 +546,91 @@ describe("portfolio: no 'Pool net', Lighter behind a remembered toggle", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show Lighter" })));
     expect(await screen.findByTestId("lighter-embed")).toBeTruthy();
     await clearSessionChoice();
+  });
+});
+
+describe("portfolio: a balance that was not read is never shown as 'none' (READ-1)", () => {
+  const NONE = /No supplies yet|No borrows|No collateral deposited/;
+
+  it("every read failed → each list says so", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: undefined, borrowed: undefined, collateral: undefined }));
+    });
+    render(<PortfolioPage />);
+    expect(screen.queryByText(NONE)).toBeNull();
+    for (const what of ["supplies", "borrows", "collateral"]) {
+      expect(screen.getByTestId(`unread-${what}`).textContent).toMatch(/^Could not read your WETH and USDC /);
+    }
+  });
+
+  it("one debt unread → the read rows stay and only that market is named", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => (p.symbol === "USDC" ? { ...p, borrowed: undefined } : p));
+    });
+    render(<PortfolioPage />);
+    expect(screen.getByTestId("unread-borrows").textContent).toMatch(/^Could not read your USDC borrows/);
+    expect(screen.getByRole("button", { name: "Repay" })).toBeTruthy();
+    expect(screen.queryByTestId("unread-supplies")).toBeNull();
+  });
+
+  it("everything read and empty → 'none', without a warning", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: 0n, borrowed: 0n, collateral: 0n }));
+    });
+    render(<PortfolioPage />);
+    expect(screen.getAllByText(NONE)).toHaveLength(3);
+    expect(screen.queryByTestId(/^unread-/)).toBeNull();
+  });
+
+  it("the RPC check failed after good data → an old 'none' is not repeated", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: 0n, borrowed: 0n, collateral: 0n }));
+      (f.data.iso as Iso).positions = [];
+    });
+    render(<PortfolioPage />);
+    expect(screen.getAllByText(NONE)).toHaveLength(3);
+    expect(screen.getByText("No isolated positions.")).toBeTruthy();
+    act(() => update((f) => void (f.rpcStatus = "error")));
+    expect(screen.queryByText(NONE)).toBeNull();
+    for (const what of ["supplies", "borrows", "collateral"]) expect(screen.getByTestId(`unread-${what}`)).toBeTruthy();
+    expect(screen.queryByText("No isolated positions.")).toBeNull();
+    expect(screen.getByTestId("isolated-unread").textContent).toMatch(/^Could not read your isolated positions/);
+  });
+
+  it("the RPC is still being checked → loading, neither 'none' nor 'could not read'", () => {
+    update((f) => {
+      f.rpcStatus = "checking";
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: undefined, borrowed: undefined, collateral: undefined }));
+    });
+    render(<PortfolioPage />);
+    expect(screen.queryByText(NONE)).toBeNull();
+    expect(screen.queryByTestId(/^unread-/)).toBeNull();
+  });
+});
+
+describe("ETH ↔ WETH is reachable (FE-LIVE-3)", () => {
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Wrap or Unwrap ETH" }));
+
+  it("from the isolated page and the WETH market, not from the USDC market", () => {
+    render(<IsolatedPage />);
+    open();
+    expect(screen.getByRole("button", { name: "Wrap to WETH" })).toBeTruthy();
+    cleanup();
+
+    params.asset = "weth";
+    render(<MarketDetailPage />);
+    open();
+    expect(screen.getByRole("button", { name: "Wrap to WETH" })).toBeTruthy();
+    cleanup();
+
+    params.asset = "usdc";
+    render(<MarketDetailPage />);
+    expect(screen.queryByRole("button", { name: "Wrap or Unwrap ETH" })).toBeNull();
   });
 });
 

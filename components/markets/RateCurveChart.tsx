@@ -11,6 +11,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { rateCurve, type RateCurveParams } from "@/lib/strategy";
 
 /**
  * Colours are CSS variables, resolved by the browser at paint time (spec ui-light-theme §3.2), so a
@@ -20,37 +21,12 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 const AXIS = "hsl(var(--chart-axis))";
 const TICK = { fill: "hsl(var(--muted-foreground))", fontSize: 11 };
 
-interface RateCurveChartProps {
-  baseRate: number;
-  slope1: number;
-  slope2: number;
-  optimalUtil: number;
+interface RateCurveChartProps extends RateCurveParams {
   currentUtil: number;
 }
 
-export function RateCurveChart({
-  baseRate,
-  slope1,
-  slope2,
-  optimalUtil,
-  currentUtil,
-}: RateCurveChartProps) {
-  const data = Array.from({ length: 101 }, (_, i) => {
-    const util = i / 100;
-    let borrowRate: number;
-    if (util <= optimalUtil) {
-      borrowRate = baseRate + (util / optimalUtil) * slope1;
-    } else {
-      const excess = (util - optimalUtil) / (1 - optimalUtil);
-      borrowRate = baseRate + slope1 + excess * slope2;
-    }
-    const supplyRate = borrowRate * util * 0.9;
-    return {
-      utilization: i,
-      borrowRate: borrowRate * 100,
-      supplyRate: supplyRate * 100,
-    };
-  });
+export function RateCurveChart({ currentUtil, ...params }: RateCurveChartProps) {
+  const data = rateCurve(params);
 
   const currentUtilRounded = Math.round(currentUtil);
 
