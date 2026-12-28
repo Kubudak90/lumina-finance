@@ -58,7 +58,7 @@ const LIGHTER_DEVNET_LAYOUT = deepFreeze({
   },
   assets: {
     WETH: { address: "0x660000000000000000000000000000000000000c", decimals: 18 },
-    USDC: { address: "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a", decimals: 6 },
+    USDC: { address: "0x53364C499376d259a9C4332255CBFaF3ea14d678", decimals: 6 },
   },
   coreMarkets: ["WETH", "USDC"],
   isolatedMarkets: ["USDC/WETH", "WETH/USDC"], // asset/collateral

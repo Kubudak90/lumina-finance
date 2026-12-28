@@ -35,7 +35,7 @@ const E6 = 10n ** 6n;
 const E8 = 10n ** 8n;
 const E18 = 10n ** 18n;
 const WETH = "0x660000000000000000000000000000000000000c";
-const USDC = "0x10846f5B52bf7962FaBAC54EbBf981A03acdBE1a";
+const USDC = "0x53364C499376d259a9C4332255CBFaF3ea14d678";
 const DAI = "0x00000000000000000000000000000000000000da";
 
 /** Narrow a result to its available branch (fails the test otherwise). */
