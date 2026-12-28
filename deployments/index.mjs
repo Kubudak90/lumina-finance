@@ -208,7 +208,7 @@ export function loadManifest(options = {}) {
   const { env, chainId, path, data, strict = true, signerSet } = options;
   const resolved = resolveEnvironment(env, chainId);
   const chosenSignerSet = resolveSignerSet(signerSet);
-  const manifest = readDocument({ data, path, name: `./${resolved.env}.json`, what: "manifest", caller: "loadManifest" });
+  const manifest = readDocument({ data, path, name: `${resolved.env}.json`, what: "manifest", caller: "loadManifest" });
   validateManifest(manifest, { strict, env: resolved.env, chainId: resolved.chainId, signerSet: chosenSignerSet });
   return deepFreeze(manifest);
 }
@@ -222,7 +222,7 @@ export function loadManifest(options = {}) {
 export function loadTemplate(options = {}) {
   const { env, chainId, path, data } = options;
   const resolved = resolveEnvironment(env, chainId, "loadTemplate");
-  const template = readDocument({ data, path, name: `./${resolved.env}.template.json`, what: "template", caller: "loadTemplate" });
+  const template = readDocument({ data, path, name: `${resolved.env}.template.json`, what: "template", caller: "loadTemplate" });
   validateTemplate(template, { env: resolved.env, chainId: resolved.chainId });
   return deepFreeze(template);
 }
@@ -237,7 +237,7 @@ export function loadTemplate(options = {}) {
 export function loadInputs(options = {}) {
   const { env, chainId, path, data } = options;
   const resolved = resolveEnvironment(env, chainId, "loadInputs");
-  const inputs = readDocument({ data, path, name: `./${resolved.env}.inputs.json`, what: "inputs file", caller: "loadInputs" });
+  const inputs = readDocument({ data, path, name: `${resolved.env}.inputs.json`, what: "inputs file", caller: "loadInputs" });
   validateInputs(inputs, { env: resolved.env, chainId: resolved.chainId });
   return deepFreeze(inputs);
 }
@@ -245,8 +245,11 @@ export function loadInputs(options = {}) {
 /** `data` (object, cloned, or JSON text), else the file at `path`, else `name` next to this module. */
 function readDocument({ data, path, name, what, caller }) {
   if (data !== undefined) return typeof data === "string" ? parseJson(data, "data") : structuredClone(data);
-  const file = path ?? new URL(name, import.meta.url);
-  return parseJson(readText(file, what, caller), String(file));
+  const builtin = (id) => nodeBuiltin(id, what, caller);
+  // Not `new URL(name, import.meta.url)`: a bundler takes that for an asset to bundle, and Next's
+  // Turbopack fails the frontend build because the name is not a literal.
+  const file = path ?? builtin("node:path").join(builtin("node:url").fileURLToPath(import.meta.url), "..", name);
+  return parseJson(readText(builtin("node:fs"), file, what), String(file));
 }
 
 function resolveEnvironment(env, chainId, caller = "loadManifest") {
@@ -278,11 +281,15 @@ function resolveEnvironment(env, chainId, caller = "loadManifest") {
   throw new ManifestError(`no active manifest for chain ${chainId}`);
 }
 
-function readText(file, what = "manifest", caller = "loadManifest") {
-  const fs = globalThis.process?.getBuiltinModule?.("node:fs");
-  if (!fs) {
+function nodeBuiltin(id, what, caller) {
+  const builtin = globalThis.process?.getBuiltinModule?.(id);
+  if (!builtin) {
     throw new ManifestError(`${caller}: reading files needs Node >= 20.16; pass the ${what} as \`data\``);
   }
+  return builtin;
+}
+
+function readText(fs, file, what) {
   try {
     return fs.readFileSync(file, "utf8");
   } catch (err) {
