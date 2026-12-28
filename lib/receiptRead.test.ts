@@ -21,10 +21,11 @@ describe("a receipt that could not be read is not a failed transaction (FE-LIVE-
     expect(receiptFailure(error)).toBeNull();
   });
 
-  it("wagmi's revert reason → the failure itself", () => {
-    const reverted = new Error("51");
+  // wagmi's texts when the replay did not revert: it decodes the call's normal return data.
+  it.each(["", "unknown reason", "\0\0\0"])("the replay succeeded (%j) → 'Transaction reverted'", (text) => {
+    const reverted = new Error(text);
     expect(isReceiptUnread(reverted)).toBe(false);
-    expect(receiptFailure(reverted)).toBe(reverted);
+    expect(receiptFailure(reverted)?.message).toBe("Transaction reverted");
   });
 
   it("the replay reverted as well → its reason", () => {
