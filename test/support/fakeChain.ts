@@ -19,6 +19,7 @@ export interface SentRequest {
   address: `0x${string}`;
   functionName: string;
   args?: readonly unknown[];
+  value?: bigint;
   gasPadding?: bigint;
 }
 
@@ -30,8 +31,18 @@ interface FakeState {
   account: `0x${string}` | undefined;
   chainId: number | undefined;
   gate: { ready: true; reason: null } | { ready: false; reason: string };
+  /** useRpcChainStatus().status; nothing is read while it is not "ok". */
+  rpcStatus: "ok" | "checking" | "error";
   /** `${address.toLowerCase()}:${functionName}` → data */
   reads: Map<string, unknown>;
+  /** Same key → the error of the latest single read; its earlier data stays, as in react-query. */
+  readErrors: Map<string, Error>;
+  /** Same key → the args of the latest single read. */
+  readArgs: Map<string, readonly unknown[] | undefined>;
+  /** Function names whose reads (single or in a multicall) have not answered yet. */
+  loading: Set<string>;
+  /** Function names whose latest multicall got no answer (HTTP 429): its earlier answers stay. */
+  unanswered: Set<string>;
   /** Result for every multicall (by call); undefined = not loaded. */
   multicall: (calls: readonly ContractCall[]) => readonly CallResult[] | undefined;
   multicallSpy: Array<{ calls: readonly ContractCall[]; options: unknown }>;
@@ -42,7 +53,7 @@ interface FakeState {
   receiptLogs: Map<string, readonly { address: `0x${string}`; data: `0x${string}`; topics: readonly `0x${string}`[] }[]>;
   /** Replacement records keyed by original sent hash (N-FE-02 / F8). */
   replacements: Map<string, { replacement: VerifiedReplacement; status: "success" | "reverted"; blockNumber: bigint; logs: readonly { address: `0x${string}`; data: `0x${string}`; topics: readonly `0x${string}`[] }[] }>;
-  /** Receipt reads that fail (or a reverted receipt, as wagmi reports it), by hash. */
+  /** Failed transactions (a reverted receipt, as wagmi reports it), by hash. */
   receiptErrors: Map<string, Error>;
   /** The next send is rejected by the wallet with this error (no hash). */
   rejectNextSend: Error | null;
@@ -73,7 +84,12 @@ export const fake: FakeState = {
   account: ALICE,
   chainId: 19529,
   gate: { ready: true, reason: null },
+  rpcStatus: "ok",
   reads: new Map(),
+  readErrors: new Map(),
+  readArgs: new Map(),
+  loading: new Set(),
+  unanswered: new Set(),
   multicall: () => undefined,
   multicallSpy: [],
   receipts: new Map(),
@@ -90,6 +106,27 @@ export const fake: FakeState = {
   freshReads: [],
   data: {},
 };
+
+/** What each read last answered: all it still has while the RPC's chain is not verified. */
+const answered = new Map<string, unknown>();
+function cached<T>(what: unknown, read: () => T | undefined, isAnswered = true): T | undefined {
+  const key = JSON.stringify(what, (_, v) => (typeof v === "bigint" ? `${v}n` : v));
+  if (fake.rpcStatus === "ok" && isAnswered) answered.set(key, read());
+  return answered.get(key) as T | undefined;
+}
+
+function readAll(calls: readonly ContractCall[], ready: boolean) {
+  const reading = ready && fake.rpcStatus === "ok" && calls.some((c) => fake.loading.has(c.functionName));
+  const isError = ready && fake.rpcStatus === "ok" && calls.some((c) => fake.unanswered.has(c.functionName));
+  const what = calls.map((c) => [c.address, c.functionName, c.args]);
+  const data = ready && !reading ? cached(what, () => fake.multicall(calls), !isError) : undefined;
+  return {
+    data,
+    isLoading: reading || (ready && fake.rpcStatus === "checking" && data === undefined),
+    isError,
+    unconfirmed: isError || (fake.rpcStatus !== "ok" && fake.rpcStatus !== "checking"),
+  };
+}
 
 const pendingHashUpdates: Array<() => void> = [];
 const sendSteps: Array<() => void> = [];
@@ -128,7 +165,13 @@ export function resetFake() {
   fake.account = ALICE;
   fake.chainId = 19529;
   fake.gate = { ready: true, reason: null };
+  fake.rpcStatus = "ok";
   fake.reads = new Map();
+  fake.readErrors = new Map();
+  fake.readArgs = new Map();
+  fake.loading = new Set();
+  fake.unanswered = new Set();
+  answered.clear();
   fake.multicall = () => undefined;
   fake.multicallSpy = [];
   fake.receipts = new Map();
@@ -170,8 +213,8 @@ export function mine(
   });
 }
 
-/** The receipt read of `hash` fails (wagmi also reports a reverted receipt this way). */
-export function failReceipt(hash: string, error = new Error("receipt unavailable")) {
+/** The transaction `hash` failed: wagmi reports a reverted receipt as an error. */
+export function failReceipt(hash: string, error = new Error("Transaction reverted")) {
   update((f) => f.receiptErrors.set(hash, error));
 }
 
@@ -229,20 +272,26 @@ export const chainModule = {
   LUMINA_CHAIN_ID: 19529,
   resultAt,
   bigintAt,
-  useRpcChainStatus: () => ({ status: "ok" as const, rpcChainId: 19529 }),
+  useRpcChainStatus: () => {
+    useFakeVersion();
+    return { status: fake.rpcStatus, rpcChainId: fake.rpcStatus === "ok" ? 19529 : undefined };
+  },
   useActionGate: () => {
     useFakeVersion();
     return fake.gate;
   },
   useLuminaPublicClient: () => undefined,
-  useLuminaReadContract: (params: { address?: string; functionName: string; query?: { enabled?: boolean } }) => {
+  useLuminaReadContract: (params: { address?: string; functionName: string; args?: readonly unknown[]; query?: { enabled?: boolean } }) => {
     useFakeVersion();
     const key = readKey(params.address, params.functionName);
     const enabled = params.query?.enabled ?? true;
-    const data = enabled ? fake.reads.get(key) : undefined;
+    const reading = enabled && fake.rpcStatus === "ok" && fake.loading.has(params.functionName);
+    if (enabled) fake.readArgs.set(key, params.args);
+    const data = enabled && !reading ? cached([key, params.args], () => fake.reads.get(key)) : undefined;
     return {
       data,
-      isLoading: false,
+      error: enabled ? (fake.readErrors.get(key) ?? null) : null,
+      isLoading: reading || (enabled && fake.rpcStatus === "checking" && data === undefined),
       refetch: async () => {
         if (fake.readGate) await fake.readGate;
         return { data: fake.reads.get(key) };
@@ -253,12 +302,13 @@ export const chainModule = {
     useFakeVersion();
     const calls = params.contracts ?? [];
     const ready = calls.length > 0 && calls.every((c) => !!c.address) && (params.query?.enabled ?? true);
-    const data = ready ? fake.multicall(calls) : undefined;
-    return { data, isLoading: false, refetch: async () => ({ data }) };
+    const read = readAll(calls, ready);
+    return { ...read, refetch: async () => ({ data: read.data }) };
   },
   useLuminaReader: () => {
     useFakeVersion();
     return useCallback(async (calls: readonly ContractCall[]) => {
+      if (fake.rpcStatus !== "ok") throw new Error("RPC chain not verified; nothing read");
       if (fake.readGate) await fake.readGate;
       fake.freshReads.push(...calls);
       const results = fake.multicall(calls);
@@ -270,8 +320,8 @@ export const chainModule = {
     useFakeVersion();
     fake.multicallSpy.push({ calls, options });
     const ready = calls.length > 0 && calls.every((c) => !!c.address) && (options.enabled ?? true);
-    const results = ready ? fake.multicall(calls) : undefined;
-    return { results, data: results, isLoading: false, isError: false, refetch: async () => ({ data: results }) };
+    const read = readAll(calls, ready);
+    return { ...read, results: read.data, refetch: async () => ({ data: read.data }) };
   },
   useLuminaWrite: () => {
     useFakeVersion();

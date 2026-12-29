@@ -331,6 +331,24 @@ describe("#3 the latched liquidation modals re-check the borrower before sending
     expect(screen.getByTestId("liquidate-notice").textContent).toMatch(/cannot be liquidated/);
   });
 
+  it.each([
+    ["the check right before sending cannot be read", () => update((f) => (f.rpcStatus = "error")), "health factor could not be read"],
+    ["a price cannot be read any more", () => update(() => delete chain.prices[lc(WETH)]), "liquidation limit could not be read"],
+    ["the position cannot be read any more", () => setRead(POOL, "getUserAccountData", undefined), "position could not be read"],
+    ["another liquidator took the collateral", () => update(() => void (chain.accounts[lc(BORROWER)].supplied = {})), "WETH collateral is gone"],
+  ])("core: %s → step 2 says that, not 'no longer liquidatable'", async (_, breakIt, reason) => {
+    const dialog = openCoreLiquidation();
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Approve USDC" })));
+    await act(async () => {
+      setRead(USDC, "allowance", 100_000_000n);
+      breakIt();
+    });
+    await act(async () => mine(hashOf(1)));
+    await act(async () => {});
+    expect(sent()).toEqual(["approve"]);
+    expect(screen.getByTestId("tx-step-2").textContent).toContain(reason);
+  });
+
   it("core: still listed, but the chain reads HF ≥ 1 right before sending → nothing sent", async () => {
     setRead(USDC, "allowance", 10n ** 12n);
     const dialog = openCoreLiquidation(12n * 10n ** 17n); // the fresh read says healthy
@@ -339,6 +357,38 @@ describe("#3 the latched liquidation modals re-check the borrower before sending
     expect(sent()).toEqual([]);
     expect(fake.freshReads.some((c) => c.functionName === "getUserAccountData")).toBe(true);
     expect(screen.getByTestId("liquidate-notice").textContent).toMatch(/at or above 1\.0/);
+  });
+
+  it("isolated: the position cannot be read any more after the approval → step 2 says that, nothing sent", async () => {
+    fake.data.pair = pairInfo;
+    chain.accounting = [1_000_000_000_000n, 1_000_000_000_000n, 100_000_000n, 100_000_000n, 10n ** 17n];
+    chain.snapshots[lc(BORROWER)] = [0n, 100_000_000n, 10n ** 17n];
+    const modal = (listed: boolean) => (
+      <IsolatedLiquidateModal
+        pair={PAIR_USDC_WETH}
+        asset={USDC}
+        assetSymbol="USDC"
+        assetDecimals={6}
+        collateralSymbol="WETH"
+        collateralDecimals={18}
+        borrower={BORROWER}
+        borrowerDebtAsset={100_000_000n}
+        borrowerDebtShares={100_000_000n}
+        borrowerCollateral={10n ** 17n}
+        liquidatable={listed}
+        positionUnread={!listed}
+        onClose={() => {}}
+      />
+    );
+    const view = render(modal(true));
+    fireEvent.click(button("MAX"));
+    await act(async () => fireEvent.click(button("Approve USDC")));
+    await act(async () => setRead(USDC, "allowance", 10n ** 12n));
+    view.rerender(modal(false));
+    await act(async () => mine(hashOf(1)));
+    await act(async () => {});
+    expect(sent()).toEqual(["approve"]);
+    expect(screen.getByTestId("tx-step-2").textContent).toContain("position could not be read");
   });
 
   it("isolated: a borrower the pair sees as solvent (50% LTV, max 75%) → nothing sent", async () => {

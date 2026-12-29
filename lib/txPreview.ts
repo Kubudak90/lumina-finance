@@ -6,6 +6,8 @@ export type TxPreview = {
   functionName: string;
   to: string;
   args: TxPreviewArg[];
+  /** Native token sent with the call, in wei; absent when none is. */
+  value?: string;
 };
 
 function stringifyArg(value: unknown): string {
@@ -21,6 +23,7 @@ export function describeWrite(input: {
   address: string;
   functionName: string;
   args?: readonly unknown[];
+  value?: bigint;
   abi?: readonly { name?: string; type?: string; inputs?: readonly { name?: string }[] }[];
 }): TxPreview {
   const fragment = input.abi?.find(
@@ -35,5 +38,6 @@ export function describeWrite(input: {
     functionName: input.functionName,
     to: input.address,
     args,
+    ...(input.value ? { value: input.value.toString() } : {}),
   };
 }

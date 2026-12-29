@@ -3,7 +3,7 @@
 import { useState, useMemo } from "react";
 import { formatUnits } from "viem";
 import { truncateAddress, MAX_HEALTH_FACTOR, formatTokenAmount } from "@/lib/format";
-import { useLuminaReadContract, useLuminaReadContracts } from "@/hooks/chain";
+import { useLuminaReadContract, useLuminaReadContracts, useRpcChainStatus } from "@/hooks/chain";
 import { QUERY } from "@/lib/queryPolicy";
 import { LiquidateModal } from "@/components/actions/LiquidateModal";
 import { IsolatedLiquidateModal } from "@/components/actions/IsolatedLiquidateModal";
@@ -45,6 +45,10 @@ interface IsolatedLiquidationOpportunity {
   collateral: bigint;
 }
 
+const CORE_UNREAD = "Could not read this address's positions, so it is not known whether it can be liquidated.";
+const isolatedUnreadText = (pairs: readonly IsolatedPairInfo[]) =>
+  `Could not read ${pairs.map((p) => `${p.assetSymbol}/${p.collateralSymbol}`).join(" and ")} for this address. This does not mean it has no debt there.`;
+
 export default function LiquidationsPage() {
   // The selected target is latched when its modal opens, so the modal stays mounted when the
   // borrower drops out of the live list (a liquidation that heals the borrower keeps its success
@@ -61,6 +65,9 @@ export default function LiquidationsPage() {
   );
   const { priceOf } = useOraclePrices();
   const { getMarket } = useAllMarkets();
+  // When the RPC cannot be used the last answers are kept, but nobody knows whether they still hold.
+  const rpcStatus = useRpcChainStatus().status;
+  const rpcDown = rpcStatus !== "ok" && rpcStatus !== "checking";
   const pool = LUMINA.contracts.pool;
   const dataProvider = LUMINA.contracts.poolDataProvider;
 
@@ -73,6 +80,7 @@ export default function LiquidationsPage() {
   });
 
   const hf = accountData ? (accountData as readonly bigint[])[5] : undefined;
+  const hfBelowOne = hf !== undefined && hf < HEALTH_FACTOR_LIQUIDATION_THRESHOLD;
 
   // F-007: DataProvider.getUserReserveData gives the actual debt / collateral per asset
   const userReserveContracts = checkAddress && dataProvider
@@ -90,6 +98,8 @@ export default function LiquidationsPage() {
   });
 
   const opportunities: LiquidationOpportunity[] = [];
+  /** Reserves whose balances were not read, once the health factor says they matter. */
+  const unreadReserves: string[] = [];
   if (checkAddress && hf !== undefined && hf !== null) {
     const hfBigInt = hf as bigint;
     if (hfBigInt < HEALTH_FACTOR_LIQUIDATION_THRESHOLD) {
@@ -99,7 +109,10 @@ export default function LiquidationsPage() {
 
       MARKETS.forEach((m, i) => {
         const result = userReserveResults.data?.[i]?.result as readonly unknown[] | undefined;
-        if (!result) return;
+        if (!result) {
+          unreadReserves.push(m.symbol);
+          return;
+        }
         // (currentATokenBalance, currentStableDebt, currentVariableDebt, …, usageAsCollateralEnabled)
         const aTokenBalance = typeof result[0] === "bigint" ? result[0] : 0n;
         const variableDebt = typeof result[2] === "bigint" ? result[2] : 0n;
@@ -148,6 +161,11 @@ export default function LiquidationsPage() {
       }
     }
   }
+  // "None found" is only said when everything it depends on was read (READ-2).
+  // A failed refetch keeps the previous health factor next to its error: that is unread too.
+  const hfUnread = hf === undefined || hf === null || !!hfError || rpcDown;
+  const coreUnread = !!checkAddress && (hfUnread || unreadReserves.length > 0 || (hfBelowOne && userReserveResults.unconfirmed));
+  const corePending = coreUnread && (isLoadingHf || userReserveResults.isLoading);
   const liveSelected = selected
     ? (opportunities.find((o) => o.key === selected.key && o.borrower.toLowerCase() === selected.borrower.toLowerCase()) ?? null)
     : null;
@@ -203,6 +221,14 @@ export default function LiquidationsPage() {
       })
       .filter((o) => o.borrowedShares > 0n);
   }, [checkAddress, isolatedPairs, isolatedSnapshots.data, isolatedConv.data]);
+  const unreadPairs = checkAddress
+    ? isolatedPairs.filter(
+        (p, i) =>
+          isolatedSnapshots.data?.[i]?.status !== "success" ||
+          (isolatedSnapshots.unconfirmed && !isolatedOpportunities.some((o) => o.pair.pair === p.pair)),
+      )
+    : [];
+  const isolatedPending = unreadPairs.length > 0 && isolatedSnapshots.isLoading;
   const liveIsolated = selectedIsolated
     ? (isolatedOpportunities.find(
         (o) => o.pair.pair === selectedIsolated.pair.pair && o.borrower.toLowerCase() === selectedIsolated.borrower.toLowerCase(),
@@ -223,7 +249,7 @@ export default function LiquidationsPage() {
   const hfDisplay = () => {
     if (!checkAddress) return null;
     if (isLoadingHf) return <p className="text-xs font-mono text-muted-foreground">Loading health factor...</p>;
-    if (hfError) return <p className="text-xs font-mono text-destructive">Error reading health factor. Address may have no position.</p>;
+    if (hfError || rpcDown) return <p className="text-xs font-mono text-destructive">Could not read the health factor. This does not mean the address has no position.</p>;
     if (hf !== undefined && hf !== null) {
       const hfBigInt = hf as bigint;
       if (hfBigInt === MAX_HEALTH_FACTOR) {
@@ -266,7 +292,9 @@ export default function LiquidationsPage() {
             Check
           </button>
         </div>
-        <div className="mt-3">
+        <div className="mt-3 space-y-1">
+          {/* Both tables answer for this address, whatever is typed above since. */}
+          {checkAddress && <p className="text-xs font-mono text-muted-foreground break-all">Results for {checkAddress}</p>}
           {hfDisplay()}
         </div>
       </div>
@@ -287,7 +315,13 @@ export default function LiquidationsPage() {
             {opportunities.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground text-sm">
-                  No liquidation opportunities found. Enter a borrower address above to check.
+                  {!checkAddress
+                    ? "Enter a borrower address above to check."
+                    : corePending
+                      ? "Checking…"
+                      : coreUnread
+                        ? CORE_UNREAD
+                        : "No liquidation opportunities found for this address."}
                 </td>
               </tr>
             ) : (
@@ -316,6 +350,11 @@ export default function LiquidationsPage() {
             )}
           </tbody>
         </table>
+        {opportunities.length > 0 && unreadReserves.length > 0 && (
+          <p className="px-6 py-3 text-xs text-warning-strong" data-testid="core-unread">
+            Could not read {unreadReserves.join(" and ")} for this address, so this list may be incomplete.
+          </p>
+        )}
       </div>
 
       {/* Isolated pair liquidations */}
@@ -341,7 +380,11 @@ export default function LiquidationsPage() {
             {!checkAddress ? (
               <tr><td colSpan={4} className="px-6 py-8 text-center text-muted-foreground text-xs">Enter a borrower address above to inspect isolated positions.</td></tr>
             ) : isolatedOpportunities.length === 0 ? (
-              <tr><td colSpan={4} className="px-6 py-8 text-center text-muted-foreground text-xs">No isolated debt for this address.</td></tr>
+              <tr>
+                <td colSpan={4} className="px-6 py-8 text-center text-muted-foreground text-xs">
+                  {isolatedPending ? "Checking…" : unreadPairs.length > 0 ? isolatedUnreadText(unreadPairs) : "No isolated debt for this address."}
+                </td>
+              </tr>
             ) : (
               isolatedOpportunities.map((o) => (
                 <tr key={o.pair.pair} className="border-b border-border/50 hover:bg-overlay">
@@ -354,7 +397,7 @@ export default function LiquidationsPage() {
                     </div>
                   </td>
                   <td className="px-6 py-4 font-mono text-sm text-right">
-                    {o.borrowedAmount === undefined ? "unavailable" : `${formatTokenAmount(o.borrowedAmount, o.pair.assetDecimals)} ${o.pair.assetSymbol}`}
+                    {o.borrowedAmount === undefined ? (isolatedConv.isLoading ? "…" : "unavailable") : `${formatTokenAmount(o.borrowedAmount, o.pair.assetDecimals)} ${o.pair.assetSymbol}`}
                   </td>
                   <td className="px-6 py-4 font-mono text-sm text-right">
                     {formatTokenAmount(o.collateral, o.pair.collateralDecimals)} {o.pair.collateralSymbol}
@@ -372,6 +415,11 @@ export default function LiquidationsPage() {
             )}
           </tbody>
         </table>
+        {isolatedOpportunities.length > 0 && unreadPairs.length > 0 && (
+          <p className="px-6 py-3 text-xs text-warning-strong" data-testid="isolated-unread">
+            {isolatedUnreadText(unreadPairs)}
+          </p>
+        )}
       </div>
 
       {target && targetLimit && (
@@ -389,6 +437,8 @@ export default function LiquidationsPage() {
           closeFactorBps={targetLimit.closeFactor}
           collateralLimited={targetLimit.collateralLimited}
           liquidatable={liveSelected !== null}
+          positionUnread={coreUnread}
+          healthy={hf !== undefined && !hfBelowOne}
           limitUnavailable={targetLimitUnavailable}
           onClose={() => setSelected(null)}
         />
@@ -407,6 +457,7 @@ export default function LiquidationsPage() {
           borrowerCollateral={isolatedTarget.collateral}
           dualOracle={isolatedTarget.pair.dualOracle}
           liquidatable={liveIsolated !== null}
+          positionUnread={unreadPairs.some((p) => p.pair === isolatedTarget.pair.pair)}
           onClose={() => setSelectedIsolated(null)}
         />
       )}

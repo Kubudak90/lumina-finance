@@ -9,6 +9,7 @@ import { BorrowTable } from "@/components/portfolio/BorrowTable";
 import { CollateralTable } from "@/components/portfolio/CollateralTable";
 import { IsolatedPositionsTable } from "@/components/portfolio/IsolatedPositionsTable";
 import { FreshnessBadge } from "@/components/portfolio/FreshnessBadge";
+import { UnreadBalances } from "@/components/portfolio/UnreadBalances";
 import { useUserPosition } from "@/hooks/useUserPosition";
 import { useUserIsolatedPositions } from "@/hooks/useUserIsolatedPositions";
 import { useOraclePrices } from "@/hooks/useOraclePrices";
@@ -59,7 +60,7 @@ function luminaLegs(legs: AccountLegs): LuminaLegs | null {
 
 export default function PortfolioPage() {
   const { isConnected } = useAccount();
-  const { positions, accountData, stamp, isLoading: positionsLoading } = useUserPosition();
+  const { positions, accountData, stamp, isLoading: positionsLoading, unconfirmed } = useUserPosition();
   const {
     positions: isolatedPositions,
     incomplete: isolatedIncomplete,
@@ -67,6 +68,7 @@ export default function PortfolioPage() {
     conversionStamp,
     pairsStamp,
     isLoading: isolatedLoading,
+    unconfirmed: isolatedUnconfirmed,
   } = useUserIsolatedPositions();
   const healthFactor = accountData?.healthFactor;
   const { priceOf, stamp: priceStamp } = useOraclePrices();
@@ -101,6 +103,11 @@ export default function PortfolioPage() {
   const lumina = luminaLegs(totals.legs);
   const luminaStatus = chainFreshness(poolValuationStamp?.timestamp, now, STALE_AFTER_SECONDS);
   const isolatedStatus = chainFreshness(isolatedValuationStamp?.timestamp, now, STALE_AFTER_SECONDS);
+
+  // Assets whose balance was not read, or an old 0 that could not be confirmed: named under their
+  // table, never shown as "none".
+  const unread = (key: "supplied" | "borrowed" | "collateral") =>
+    positions.filter((p) => p[key] === undefined || (unconfirmed && p[key] === 0n)).map((p) => p.symbol);
 
   const supplies = positions
     .filter((p): p is typeof p & { supplied: bigint } => p.supplied !== undefined && p.supplied > 0n)
@@ -147,7 +154,7 @@ export default function PortfolioPage() {
           <FreshnessBadge source="Isolated" status={isolatedStatus} detail="on-chain" />
           {healthFactor !== undefined && (
             <div className="w-64">
-              <HealthFactorBar healthFactor={healthFactor} />
+              <HealthFactorBar healthFactor={healthFactor} unconfirmed={unconfirmed} />
             </div>
           )}
         </div>
@@ -183,10 +190,12 @@ export default function PortfolioPage() {
           <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-accent">Your Supplies</h2>
         </div>
         <div className="p-4">
-          <SupplyTable rows={supplies} onWithdraw={(symbol) => {
-            const m = getMarketBySymbol(symbol);
-            if (m) setModal({ type: "withdraw", market: m });
-          }} />
+          <UnreadBalances what="supplies" unread={unread("supplied")} isEmpty={supplies.length === 0}>
+            <SupplyTable rows={supplies} onWithdraw={(symbol) => {
+              const m = getMarketBySymbol(symbol);
+              if (m) setModal({ type: "withdraw", market: m });
+            }} />
+          </UnreadBalances>
         </div>
       </div>
 
@@ -195,10 +204,12 @@ export default function PortfolioPage() {
           <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-accent">Your Borrows</h2>
         </div>
         <div className="p-4">
-          <BorrowTable rows={borrows} onRepay={(symbol) => {
-            const m = getMarketBySymbol(symbol);
-            if (m) setModal({ type: "repay", market: m });
-          }} />
+          <UnreadBalances what="borrows" unread={unread("borrowed")} isEmpty={borrows.length === 0}>
+            <BorrowTable rows={borrows} onRepay={(symbol) => {
+              const m = getMarketBySymbol(symbol);
+              if (m) setModal({ type: "repay", market: m });
+            }} />
+          </UnreadBalances>
         </div>
       </div>
 
@@ -207,7 +218,9 @@ export default function PortfolioPage() {
           <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-accent">Your Collateral</h2>
         </div>
         <div className="p-4">
-          <CollateralTable rows={collateral} />
+          <UnreadBalances what="collateral" unread={unread("collateral")} isEmpty={collateral.length === 0}>
+            <CollateralTable rows={collateral} />
+          </UnreadBalances>
         </div>
       </div>
 
@@ -221,6 +234,10 @@ export default function PortfolioPage() {
           ) : isolatedIncomplete ? (
             <p className="text-sm text-warning-strong" data-testid="isolated-unavailable">
               Isolated positions unavailable: a position read failed, so totals are not shown.
+            </p>
+          ) : isolatedUnconfirmed && isolatedPositions.length === 0 ? (
+            <p className="text-sm text-warning-strong" data-testid="isolated-unread">
+              Could not read your isolated positions. This does not mean you have none.
             </p>
           ) : (
             <IsolatedPositionsTable positions={isolatedPositions} />

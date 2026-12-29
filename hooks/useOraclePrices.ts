@@ -49,5 +49,7 @@ export function useOraclePrices() {
     stamp: readStamp(query.results),
     isLoading: query.isLoading,
     isError: query.isError,
+    /** The latest read got no answer: the prices are older. */
+    unconfirmed: query.unconfirmed,
   };
 }

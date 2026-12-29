@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, renderHook, screen } from "@testing-library/react";
-import { fake, resetFake, type CallResult, type ContractCall } from "../support/fakeChain";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { fake, resetFake, update, type CallResult, type ContractCall } from "../support/fakeChain";
 import { DUAL_USDC_WETH, DUAL_WETH_USDC, PAIR_USDC_WETH, PAIR_WETH_USDC, USDC, WETH, fake as addr } from "../support/deployment";
 import { QUERY } from "@/lib/queryPolicy";
 import { isolatedLegsUsd } from "@/lib/valuation";
@@ -16,6 +16,7 @@ import { useIsolatedPairs } from "@/hooks/useIsolatedPairs";
 import { useAllMarkets } from "@/hooks/useAllMarkets";
 import { useOraclePrices } from "@/hooks/useOraclePrices";
 import { useGuardStatus } from "@/hooks/useGuardStatus";
+import { useAccountOverview } from "@/hooks/useAccountOverview";
 
 const ok = (result: unknown): CallResult => ({ status: "success", result });
 const fail: CallResult = { status: "failure", error: new Error("reverted") };
@@ -182,6 +183,42 @@ describe("failed subqueries are unavailable, not zero (Codex #9)", () => {
       expect(m.totalDebt).toBeUndefined();
       expect(m.borrowCap).toBe(500n);
     }
+  });
+});
+
+describe("a read without an answer reaches the pages as 'unconfirmed'", () => {
+  const show = () =>
+    renderHook(() => ({ core: useUserPosition(), iso: useUserIsolatedPositions(), prices: useOraclePrices(), overview: useAccountOverview() })).result;
+  const flags = ({ core, iso, prices }: ReturnType<typeof show>["current"]) => ({
+    core: core.unconfirmed,
+    positions: iso.unconfirmed,
+    values: iso.valuesUnconfirmed,
+    prices: prices.unconfirmed,
+  });
+  const none = { core: false, positions: false, values: false, prices: false };
+
+  it.each([
+    ["getUserAccountData", { ...none, core: true }],
+    ["getUserSnapshot", { ...none, positions: true, values: true }],
+    ["toBorrowAmount", { ...none, values: true }],
+    ["getPrices", { ...none, values: true }], // the pair's price
+    ["getAssetPrice", { ...none, prices: true }],
+  ])("%s", (functionName, expected) => {
+    const view = show();
+    expect(flags(view.current)).toEqual(none);
+    act(() => update((f) => void f.unanswered.add(functionName)));
+    expect(flags(view.current)).toEqual(expected);
+  });
+
+  it("only the pair's price unanswered: the risk card shows the old LTV, not 'Safe'", () => {
+    const answers = chainAnswering();
+    fake.multicall = (calls) => answers(calls).map((r, i) => (calls[i].functionName === "getUserEMode" ? ok(0n) : r));
+    const view = show();
+    expect(view.current.overview.risk.status).toBe("safe");
+    act(() => update((f) => void f.unanswered.add("getPrices")));
+    const { risk } = view.current.overview;
+    expect(risk.status).toBe("unavailable");
+    expect(risk.isolated).toMatchObject({ kind: "position", unconfirmed: true, row: { health: { value: "5.00%", statusLabel: "Not confirmed" } } });
   });
 });
 

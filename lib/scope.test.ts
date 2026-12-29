@@ -5,9 +5,10 @@
  * - wagmi contract hooks and actions only inside hooks/chain (every read and write pinned);
  * - no looping / leverage surface, no admin listing page, no faucet.
  *
- * The vendored S6 files (deployments/index.mjs, deployments/lighter-devnet.json) are byte-identical
- * copies and are excluded: the loader names the archived testnet environment so it can refuse
- * it, and the manifest lists the leaked EOA in its `compromised` deny-list.
+ * The vendored S6 files (deployments/index.mjs, deployments/lighter-devnet.json and its template
+ * deployments/lighter-devnet.template.json) are byte-identical copies and are excluded: the loader
+ * names the archived testnet environment so it can refuse it, and the manifest and the template list
+ * the leaked EOA in their `compromised` deny-list.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -17,7 +18,7 @@ import manifestJson from "../deployments/lighter-devnet.json";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "coverage", "out", "build", ".worktrees", "public"]);
-const VENDORED = new Set(["deployments/index.mjs", "deployments/lighter-devnet.json"]);
+const VENDORED = new Set(["deployments/index.mjs", "deployments/lighter-devnet.json", "deployments/lighter-devnet.template.json"]);
 const SELF = "lib/scope.test.ts";
 
 function walk(dir: string): string[] {

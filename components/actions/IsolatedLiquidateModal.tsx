@@ -55,6 +55,8 @@ interface Props {
    * the selected target when it drops out, so a full liquidation keeps its success screen.
    */
   liquidatable?: boolean;
+  /** The borrower's position could not be read now: not being listed says nothing about it then. */
+  positionUnread?: boolean;
   onClose: () => void;
 }
 
@@ -94,6 +96,7 @@ export function IsolatedLiquidateModal({
   borrowerCollateral,
   dualOracle,
   liquidatable = true,
+  positionUnread = false,
   onClose,
 }: Props) {
   const [amount, setAmount] = useState("");
@@ -190,6 +193,9 @@ export function IsolatedLiquidateModal({
     setNotice(null);
     // The modal stays open by the selected target: never send to a borrower the page no longer
     // lists, nor to one the pair sees as solvent right now (review U2 r1 #3).
+    if (!liquidatable && positionUnread) {
+      return stop("The borrower's position could not be read; nothing was sent.", "the borrower's position could not be read");
+    }
     if (!liquidatable) return stop("The borrower has no debt left in this pair; nothing was sent.", "the borrower is no longer liquidatable");
     try {
       // Atomic single-block read from the chain: borrower state, allowance, wallet, rate, totals and fees.
@@ -211,12 +217,9 @@ export function IsolatedLiquidateModal({
       const ltvNow = isolatedLtvOf({ debt: debtNow, collateral: ctx.collateral, maxLTV: ctx.maxLtv, exchangeRate: ctx.lowExchangeRate });
       const insolvent = ltvNow.kind === "infinite" || (ltvNow.kind === "value" && ltvNow.ltv > ctx.maxLtv);
       if (!insolvent) {
-        return stop(
-          ltvNow.kind === "unavailable"
-            ? "The borrower's solvency could not be read; nothing was sent."
-            : "The borrower is solvent at the pair's current price; nothing was sent.",
-          "the borrower is no longer liquidatable",
-        );
+        return ltvNow.kind === "unavailable"
+          ? stop("The borrower's solvency could not be read; nothing was sent.", "the borrower's solvency could not be read")
+          : stop("The borrower is solvent at the pair's current price; nothing was sent.", "the borrower is no longer liquidatable");
       }
 
       let shares: bigint;
@@ -366,7 +369,13 @@ export function IsolatedLiquidateModal({
             reverts if the borrower is solvent at execution time. Repayment vs. collateral comparison holds at quote time
             only; the pair has no minimum-collateral bound (deadline: {ISOLATED_LIQ_DEADLINE_SEC} s).
           </p>
-          {!liquidatable && <TxNotice testId="not-liquidatable">The borrower has no debt left in this pair.</TxNotice>}
+          {!liquidatable && (
+            <TxNotice testId="not-liquidatable">
+              {positionUnread
+                ? "The borrower's position could not be read. Liquidating is disabled until it can."
+                : "The borrower has no debt left in this pair."}
+            </TxNotice>
+          )}
           {paramsUnavailable && (
             <TxNotice testId="liquidation-params-unavailable">
               Pair rate, totals or liquidation fees could not be read; liquidating is disabled until they load.

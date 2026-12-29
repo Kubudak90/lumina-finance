@@ -44,6 +44,8 @@ export function IsolatedAddCollateralModal({ pair, onClose }: { pair: `0x${strin
   const tx = useLuminaWrite();
   const read = useIsolatedAccountRead(pair, info?.dualOracle, address);
   const sides = isolatedSides(info);
+  // "More" only for a known position: an unread one, or no wallet, says nothing about one.
+  const hasPosition = !!read.state.collateral || !!read.state.borrowedShares;
 
   const parsed = amount ? (safeParseUnits(amount, collateralDecimals) ?? 0n) : 0n;
   const balanceRaw = wallet.value;
@@ -113,7 +115,10 @@ export function IsolatedAddCollateralModal({ pair, onClose }: { pair: `0x${strin
       ) : (
         <TxForm title={`Add ${collateralSymbol} Collateral`}>
           <p className="text-sm text-muted-foreground">
-            Post more {collateralSymbol} to lower your LTV in this pair. Allowed even while borrowing is blocked.
+            {hasPosition
+              ? `Post more ${collateralSymbol} to lower your LTV in this pair.`
+              : `Post ${collateralSymbol} as collateral in this pair, to borrow ${info?.assetSymbol ?? "the asset"} against it.`}{" "}
+            Allowed even while borrowing is blocked.
           </p>
           <AmountField
             label="Amount"
@@ -140,6 +145,7 @@ export function IsolatedAddCollateralModal({ pair, onClose }: { pair: `0x${strin
               apyLabel="Borrow APY"
               invalid={overBalance ? "more than your wallet balance" : null}
               stamp={read.stamp}
+              unconfirmed={read.failed}
             />
           )}
 

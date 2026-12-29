@@ -106,6 +106,37 @@ export interface ValidateManifestOptions {
   signerSet?: SignerSet;
 }
 
+/** Operator inputs of the live deploy (`<env>.inputs.json`, lighter-devnet-live-v1 spec 4.4). Amounts are base-unit decimal strings. */
+export interface ManifestInputs {
+  schemaVersion: 1;
+  environment: string;
+  chainId: number;
+  notes?: string;
+  explorer: string;
+  /** Keyed by Core market id. */
+  coreSources: Record<string, { priceDecimals: number; minPrice8: string; maxPrice8: string }>;
+  /** Keyed by reserve symbol. */
+  reserves: Record<string, { seedAmount: string }>;
+  /** Keyed by pair name ("ASSET/COLLATERAL"). */
+  pairs: Record<string, { seedAmount: string; depositLimit: string; borrowLimit: string }>;
+  /** Wei. */
+  minDeployerEth: string;
+}
+
+/** Options of `loadTemplate` and `loadInputs`: `<env>.template.json` / `<env>.inputs.json` unless `path` or `data` is given. */
+export interface LoadDeploymentFileOptions {
+  env?: string;
+  chainId?: number;
+  path?: string | URL;
+  /** An already-imported document (object or JSON text); no file access. */
+  data?: unknown;
+}
+
+export interface ValidateDeploymentFileOptions {
+  env?: string;
+  chainId?: number;
+}
+
 /**
  * Resolve the signer set: explicit `option`, else `process.env.LUMINA_SIGNER_SET`, else `"live"`.
  * Throws `ManifestError` on unknown values.
@@ -117,6 +148,30 @@ export declare function loadManifest(options?: LoadManifestOptions): unknown;
 
 /** Validate a manifest object; throws ManifestError listing every problem. */
 export declare function validateManifest(manifest: unknown, options?: ValidateManifestOptions): unknown;
+
+/**
+ * Load the pristine template (`status: "template"`, the live signer set, every deployment field and
+ * operator input present and null). Deep-frozen.
+ */
+export declare function loadTemplate(options?: LoadDeploymentFileOptions): unknown;
+
+/** Validate a pristine template; throws ManifestError listing every problem. */
+export declare function validateTemplate(manifest: unknown, options?: ValidateDeploymentFileOptions): unknown;
+
+/**
+ * The six role addresses (deployer, Safe owners in order, keeper, liquidator) of `manifest` that differ
+ * from `signerSet` of `env` (default: the manifest's environment), one message each; `[]` when all match.
+ */
+export declare function signerSetMismatches(manifest: unknown, signerSet: SignerSet, env?: string): string[];
+
+/** Load the operator inputs; a missing file or a missing, null, unknown, mistyped or non-positive input throws. Deep-frozen. */
+export declare function loadInputs(options?: LoadDeploymentFileOptions): ManifestInputs;
+
+/** Validate operator inputs; throws ManifestError naming each offending path. */
+export declare function validateInputs(inputs: unknown, options?: ValidateDeploymentFileOptions): ManifestInputs;
+
+/** JSON paths (`a.b[0].c`) of every null in `value`. */
+export declare function nullPaths(value: unknown, path?: string): string[];
 
 export declare function toChecksumAddress(address: string): string;
 

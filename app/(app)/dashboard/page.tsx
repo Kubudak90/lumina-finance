@@ -89,7 +89,7 @@ export default function Dashboard() {
         <>
           <AccountSummary totals={overview.totals} loading={overview.loading} />
           <RiskCard risk={overview.risk} />
-          <PositionsTable rows={overview.rows} loading={overview.loading} onAction={onAction} />
+          <PositionsTable rows={overview.rows} loading={overview.loading} unconfirmed={overview.risk.unconfirmed} onAction={onAction} />
         </>
       )}
 

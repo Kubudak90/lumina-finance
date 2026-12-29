@@ -136,6 +136,7 @@ export function SupplyModal({ asset, symbol, decimals, onClose }: SupplyModalPro
               apyLabel="Supply APY"
               invalid={overBalance ? "more than your wallet balance" : null}
               stamp={core.stamp}
+              unconfirmed={core.unconfirmed}
             />
           )}
 

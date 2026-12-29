@@ -74,6 +74,7 @@ vi.mock("@/components/layout/Sidebar", () => ({ Sidebar: () => <nav /> }));
 vi.mock("@/components/layout/Header", () => ({ Header: () => <header /> }));
 vi.mock("@/components/layout/NetworkGuard", () => ({ NetworkGuard: () => null }));
 vi.mock("@/components/layout/RpcChainBanner", () => ({ RpcChainBanner: () => null }));
+vi.mock("@/components/layout/ReadNotice", () => ({ ReadNotice: () => <p data-testid="read-notice" /> }));
 vi.mock("@/hooks/useUserCollateralStatus", () => ({ useUserCollateralStatus: () => ({ isCollateralEnabled: () => true, isLoading: false }) }));
 
 // Modals: stubs that record which one opened and with what props.
@@ -255,6 +256,7 @@ function seed() {
     stamp: stamp(1_000n),
     isLoading: false,
     isError: false,
+    unconfirmed: false,
     isConnected: true,
     refetch: async () => ({}),
   };
@@ -267,6 +269,8 @@ function seed() {
     conversionStamp: stamp(1_005n),
     pairsStamp: stamp(995n),
     isLoading: false,
+    unconfirmed: false,
+    valuesUnconfirmed: false,
   };
   fake.data.markets = [
     market("WETH", RATES.wethSupply.apr, RATES.wethBorrow.apr),
@@ -275,8 +279,20 @@ function seed() {
   fake.data.pairs = [pairInfo("P1"), pairInfo("P2")];
 }
 
-type Iso = { positions: ReturnType<typeof p1Position>[]; unknownPairs: string[]; incomplete: boolean };
-type Core = { eMode: bigint | undefined; accountData: Record<string, bigint> | undefined };
+type Iso = {
+  positions: ReturnType<typeof p1Position>[];
+  unknownPairs: string[];
+  incomplete: boolean;
+  unconfirmed: boolean;
+  valuesUnconfirmed: boolean;
+};
+type Core = {
+  isLoading: boolean;
+  unconfirmed: boolean;
+  eMode: bigint | undefined;
+  accountData: Record<string, bigint> | undefined;
+  positions: { symbol: string; supplied?: bigint; borrowed?: bigint; collateral?: bigint }[];
+};
 
 beforeEach(() => {
   resetFake();
@@ -302,6 +318,14 @@ const openModal = () => {
   return { name: m.getAttribute("data-name"), props: JSON.parse(m.getAttribute("data-props")!) as Record<string, unknown> };
 };
 const closeModal = () => fireEvent.click(screen.getByRole("button", { name: "close-modal" }));
+/** The latest position reads got no answer (or got one again): what was read before stays. */
+const unanswered = (is: boolean) =>
+  act(() =>
+    update((f) => {
+      Object.assign(f.data.core as Core, { unconfirmed: is });
+      Object.assign(f.data.iso as Iso, { unconfirmed: is, valuesUnconfirmed: is });
+    }),
+  );
 
 // ---------------------------------------------------------------------------------------------
 
@@ -545,6 +569,148 @@ describe("portfolio: no 'Pool net', Lighter behind a remembered toggle", () => {
   });
 });
 
+describe("portfolio: a balance that was not read is never shown as 'none' (READ-1)", () => {
+  const NONE = /No supplies yet|No borrows|No collateral deposited/;
+
+  it("every read failed → each list says so", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: undefined, borrowed: undefined, collateral: undefined }));
+    });
+    render(<PortfolioPage />);
+    expect(screen.queryByText(NONE)).toBeNull();
+    for (const what of ["supplies", "borrows", "collateral"]) {
+      expect(screen.getByTestId(`unread-${what}`).textContent).toMatch(/^Could not read your WETH and USDC /);
+    }
+  });
+
+  it("one debt unread → the read rows stay and only that market is named", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => (p.symbol === "USDC" ? { ...p, borrowed: undefined } : p));
+    });
+    render(<PortfolioPage />);
+    expect(screen.getByTestId("unread-borrows").textContent).toMatch(/^Could not read your USDC borrows/);
+    expect(screen.getByRole("button", { name: "Repay" })).toBeTruthy();
+    expect(screen.queryByTestId("unread-supplies")).toBeNull();
+  });
+
+  it("everything read and empty → 'none', without a warning", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: 0n, borrowed: 0n, collateral: 0n }));
+    });
+    render(<PortfolioPage />);
+    expect(screen.getAllByText(NONE)).toHaveLength(3);
+    expect(screen.queryByTestId(/^unread-/)).toBeNull();
+  });
+
+  it("the latest read got no answer → an old 'none' is not repeated, on any page", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: 0n, borrowed: 0n, collateral: 0n }));
+      (f.data.iso as Iso).positions = [];
+    });
+    render(<PortfolioPage />);
+    expect(screen.getAllByText(NONE)).toHaveLength(3);
+    expect(screen.getByText("No isolated positions.")).toBeTruthy();
+    unanswered(true);
+    expect(screen.queryByText(NONE)).toBeNull();
+    for (const what of ["supplies", "borrows", "collateral"]) expect(screen.getByTestId(`unread-${what}`)).toBeTruthy();
+    expect(screen.queryByText("No isolated positions.")).toBeNull();
+    expect(screen.getByTestId("isolated-unread").textContent).toMatch(/^Could not read your isolated positions/);
+    cleanup();
+
+    const unread = /^Could not read your (isolated )?positions\. This does not mean you have none\.$/;
+    unanswered(false);
+    render(<Dashboard />);
+    expect(screen.getByText(/^No positions yet/)).toBeTruthy();
+    expect(screen.getByText("No isolated borrow or collateral positions.")).toBeTruthy();
+    expect(screen.getByTestId("overall-status").textContent).toContain("Safe");
+    unanswered(true);
+    expect(screen.queryByText(/^No (positions yet|isolated borrow)/)).toBeNull();
+    expect(screen.getAllByText(unread)).toHaveLength(2);
+    expect(screen.getByTestId("overall-status").textContent).not.toContain("Safe");
+    cleanup();
+
+    unanswered(false);
+    render(<IsolatedPage />);
+    expect(screen.getByText(/^No active positions/)).toBeTruthy();
+    unanswered(true);
+    expect(screen.queryByText(/^No active positions/)).toBeNull();
+    expect(screen.getByText(unread)).toBeTruthy();
+  });
+
+  it("the latest read got no answer → the positions read before stay, but none of them is called Safe", () => {
+    render(<PortfolioPage />);
+    unanswered(true);
+    expect(screen.getByRole("button", { name: "Repay" })).toBeTruthy();
+    expect(screen.queryByTestId("isolated-unread")).toBeNull();
+    expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("3.90, Not confirmed");
+    for (const Page of [Dashboard, IsolatedPage]) {
+      cleanup();
+      unanswered(false);
+      render(<Page />);
+      expect(screen.getAllByText(/\bSafe\b/).length).toBeGreaterThan(0);
+      unanswered(true);
+      expect(screen.queryByText(/\bSafe\b/)).toBeNull();
+      expect(screen.getAllByText(/Not confirmed/).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("only the pair's price got no answer → the isolated page no longer calls the debt Safe", () => {
+    render(<IsolatedPage />);
+    act(() => update((f) => void ((f.data.iso as Iso).valuesUnconfirmed = true)));
+    expect(screen.queryByText(/\bSafe\b/)).toBeNull();
+    expect(screen.getByText(/Not confirmed/)).toBeTruthy();
+  });
+
+  it("the positions are still loading → neither 'none' nor 'could not read'", () => {
+    update((f) => {
+      const c = f.data.core as Core;
+      c.isLoading = true;
+      c.positions = c.positions.map((p) => ({ ...p, supplied: undefined, borrowed: undefined, collateral: undefined }));
+    });
+    render(<PortfolioPage />);
+    expect(screen.queryByText(NONE)).toBeNull();
+    expect(screen.queryByTestId(/^unread-/)).toBeNull();
+  });
+});
+
+describe("Add collateral without a position (FE-LIVE-6)", () => {
+  it("each pair of the list offers it, so collateral can be posted while borrowing is blocked", () => {
+    update((f) => void ((f.data.iso as Iso).positions = []));
+    render(<IsolatedPage />);
+    const buttons = screen.getAllByRole("button", { name: "Add collateral" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]);
+    const modal = screen.getByTestId("modal");
+    expect(modal.dataset.name).toBe("IsolatedAddCollateralModal");
+    expect(JSON.parse(modal.dataset.props!)).toEqual({ pair: PAIR_WETH_USDC });
+  });
+});
+
+describe("ETH ↔ WETH is reachable (FE-LIVE-3)", () => {
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Wrap or Unwrap ETH" }));
+
+  it("from the isolated page and the WETH market, not from the USDC market", () => {
+    render(<IsolatedPage />);
+    open();
+    expect(screen.getByRole("button", { name: "Wrap to WETH" })).toBeTruthy();
+    cleanup();
+
+    params.asset = "weth";
+    render(<MarketDetailPage />);
+    open();
+    expect(screen.getByRole("button", { name: "Wrap to WETH" })).toBeTruthy();
+    cleanup();
+
+    params.asset = "usdc";
+    render(<MarketDetailPage />);
+    expect(screen.queryByRole("button", { name: "Wrap or Unwrap ETH" })).toBeNull();
+  });
+});
+
 /**
  * Replace window.localStorage with a Map-backed fake whose reads and/or writes throw. (happy-dom's
  * localStorage is a Proxy with its own bound methods, so a Storage.prototype spy would not reach it.)
@@ -671,6 +837,7 @@ describe("layout: the content column can shrink below its content (spec §3.3, r
     );
     const column = screen.getByRole("main").parentElement!;
     expect(column.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex-1", "min-w-0"]));
+    expect(screen.getByRole("main").lastElementChild).toBe(screen.getByTestId("read-notice")); // after the page's content
   });
 });
 
@@ -731,7 +898,10 @@ describe("layout at 1024 px (coordinator #6): no clipped actions, no overlapping
 
   it("isolated Your Positions: actions on their own line under each position", () => {
     render(<IsolatedPage />);
-    const buttons = screen.getAllByRole("button").filter((b) => /Withdraw|Repay|Add collateral|Remove/.test(b.textContent ?? ""));
+    // The page's first table; "Add collateral" is also in the pair list below it.
+    const buttons = within(screen.getAllByRole("table")[0])
+      .getAllByRole("button")
+      .filter((b) => /Withdraw|Repay|Add collateral|Remove/.test(b.textContent ?? ""));
     expect(buttons.length).toBeGreaterThan(0);
     for (const b of buttons) expect(b.closest("td")!.getAttribute("colspan")).toBe("5");
   });

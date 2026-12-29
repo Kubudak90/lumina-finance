@@ -8,8 +8,8 @@
  */
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { ALICE, fake, resetFake, setRead, useFakeVersion } from "../support/fakeChain";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { ALICE, fake, resetFake, setRead, update, useFakeVersion } from "../support/fakeChain";
 import { DUAL_USDC_WETH, PAIR_USDC_WETH, USDC, WETH } from "../support/deployment";
 import { D_USDC, defaultTxChain, txChain, type TxChainState } from "../support/txChain";
 
@@ -47,6 +47,7 @@ import { IsolatedLiquidateModal } from "@/components/actions/IsolatedLiquidateMo
 const RATE = 5n * 10n ** 26n; // WETH per USDC × 1e18 ($2000 / ETH)
 const BORROWER = "0x00000000000000000000000000000000000B0Bb0" as const;
 const lc = (a: string) => a.toLowerCase();
+const E8 = 10n ** 8n;
 
 const pairInfo = {
   name: "USDC/WETH",
@@ -195,6 +196,16 @@ describe("profile (a), isolated: LTV vs max / liquidation price / collateral / d
     type("Amount", "1");
     expect(summary().dataset.profile).toBe("isolated");
     expect(row("LTV")).toContain("5.00% → 2.50%");
+    expect(screen.getByText(/^Post more WETH to lower your LTV in this pair\./)).toBeTruthy();
+  });
+
+  it("AddCollateral without a position: a first 1 WETH, and no word about an LTV to lower (FE-LIVE-6)", () => {
+    chain.snapshots = {};
+    render(<IsolatedAddCollateralModal pair={PAIR_USDC_WETH} onClose={() => {}} />);
+    type("Amount", "1");
+    expect(row("Collateral")).toContain("0 WETH → 1 WETH");
+    expect(screen.getByText(/^Post WETH as collateral in this pair, to borrow USDC against it\./)).toBeTruthy();
+    expect(screen.queryByText(/lower your LTV/)).toBeNull();
   });
 
   it("RemoveCollateral: all of it while in debt → LTV ∞, liquidation 'now'", () => {
@@ -204,6 +215,64 @@ describe("profile (a), isolated: LTV vs max / liquidation price / collateral / d
     expect(row("LTV")).toContain("5.00% → ∞");
     expect(gauge()).toBe("∞, Liquidatable");
     expect(row("Liquidation price")).toContain("→ now");
+  });
+});
+
+describe("a poll without an answer: the figures stay, without a verdict, and only what raises the risk waits", () => {
+  const core = { asset: USDC, symbol: "USDC", decimals: 6, onClose: () => {} };
+  const weth = { asset: WETH, symbol: "WETH", decimals: 18, onClose: () => {} };
+  const pair = { pair: PAIR_USDC_WETH, onClose: () => {} };
+  const lose = (functionName: string) => act(() => update((f) => void f.unanswered.add(functionName)));
+  const button = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+  beforeEach(() => {
+    // 1 WETH at $2,000 (LTV 75%) against 1,000 USDC: 500 USDC left to borrow.
+    chain.accounts[lc(ALICE)].accountData = [2_000n * E8, 1_000n * E8, 500n * E8, 8_000n, 7_500n, 16n * 10n ** 17n];
+    setRead(PAIR_USDC_WETH, "toBorrowShares", 50_000_000n);
+    setRead(PAIR_USDC_WETH, "toBorrowAmount", 50_000_000n);
+  });
+  const riskRow = () => summary().querySelector('[data-row^="Health factor"], [data-row^="LTV"]')!.innerHTML;
+
+  it.each<[string, ReactElement, [string, string] | null, string, RegExp, "waits" | "goes on"]>([
+    ["Supply", <SupplyModal key="s" {...weth} />, ["Amount", "1"], "getUserAccountData", /^Supply WETH$/, "goes on"],
+    ["Repay", <RepayModal key="r" {...core} />, ["Amount", "500"], "getUserAccountData", /^Repay USDC$/, "goes on"],
+    ["Withdraw", <WithdrawModal key="w" {...weth} />, ["Amount", "0.01"], "getUserAccountData", /^Withdraw WETH$/, "waits"],
+    ["Borrow", <BorrowModal key="b" {...core} />, ["Amount", "10"], "getUserAccountData", /^Borrow USDC$/, "waits"],
+    ["Disable collateral", <EnableCollateralModal key="d" asset={USDC} symbol="USDC" currentlyEnabled onClose={() => {}} />, null, "getUserAccountData", /^Disable Collateral$/, "waits"],
+    ["Isolated add collateral", <IsolatedAddCollateralModal key="ia" {...pair} />, ["Amount", "1"], "getUserSnapshot", /^Add WETH$/, "goes on"],
+    ["Isolated borrow", <IsolatedBorrowModal key="ib" {...pair} />, ["Borrow", "10"], "getUserSnapshot", /^(Borrow USDC|Borrowing blocked)$/, "waits"],
+    ["Isolated repay", <IsolatedRepayModal key="ir" {...pair} />, ["Amount", "50"], "getUserSnapshot", /^Repay USDC$/, "goes on"],
+  ])("%s", (_, modal, input, read, name, then) => {
+    render(modal);
+    if (input) type(...input);
+    expect(gauge()).toMatch(/, Safe$/);
+    expect(riskRow()).toContain("text-success-strong");
+    const before = button(name).disabled;
+    lose(read);
+    expect(gauge()).toMatch(/^\d.*, Not confirmed$/);
+    expect(riskRow()).not.toContain("text-success-strong");
+    expect([before, button(name).disabled]).toEqual([false, then === "waits"]);
+  });
+
+  it("the oracle price alone: the after-state is not called Safe either", () => {
+    render(<SupplyModal {...weth} />);
+    type("Amount", "1");
+    lose("getAssetPrice");
+    expect(gauge()).toBe("3.20, Not confirmed");
+  });
+
+  it("the price guard alone: its last OK opens nothing, its last reason to block still explains", () => {
+    render(<BorrowModal {...core} />);
+    type("Amount", "10");
+    expect(button(/^Borrow USDC$/).disabled).toBe(false);
+    lose("borrowStatus");
+    expect(button(/^Borrowing blocked$/).disabled).toBe(true);
+    expect(screen.getByText("Borrow status: UNKNOWN")).toBeTruthy();
+    cleanup();
+    fake.unanswered.clear();
+    chain.guardStatus = 1;
+    render(<BorrowModal {...core} />);
+    lose("borrowStatus");
+    expect(screen.getByText("Borrow status: PAUSED")).toBeTruthy();
   });
 });
 
@@ -229,6 +298,7 @@ describe("profile (c), liquidation: debt repaid and the borrower's remaining pos
   it("Liquidate: 50 of the borrower's 100 USDC against 1 WETH", () => {
     render(
       <LiquidateModal
+        healthy={false}
         borrower={BORROWER}
         debtAsset={USDC}
         debtSymbol="USDC"

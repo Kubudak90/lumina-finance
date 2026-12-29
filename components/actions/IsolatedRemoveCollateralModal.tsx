@@ -47,7 +47,8 @@ export function IsolatedRemoveCollateralModal({ pair, onClose }: Props) {
   const tx = useLuminaWrite();
   const read = useIsolatedAccountRead(pair, info?.dualOracle, address);
   const sides = isolatedSides(info);
-  // The position from the modal's read (unknown while it loads or if it failed: removal waits).
+  // The position from the modal's read, unknown until it is first read. When a later read fails the
+  // last one stays shown, and `oracle` below blocks a removal while in debt.
   const positionKnown = isolatedPositionKnown(read);
   const collateralAmount = read.state.collateral ?? 0n;
   const hasDebt = (read.state.borrowedShares ?? 0n) > 0n;
@@ -143,6 +144,7 @@ export function IsolatedRemoveCollateralModal({ pair, onClose }: Props) {
               apyLabel="Borrow APY"
               invalid={overMax ? "more than your posted collateral" : null}
               stamp={read.stamp}
+              unconfirmed={read.failed}
             />
           )}
 

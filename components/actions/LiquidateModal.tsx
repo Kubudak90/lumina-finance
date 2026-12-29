@@ -51,6 +51,13 @@ interface LiquidateModalProps {
    * screen); before sending, a healed borrower disables the action.
    */
   liquidatable: boolean;
+  /** The borrower's position could not be read now: not being listed says nothing about it then. */
+  positionUnread?: boolean;
+  /**
+   * The borrower's health factor is at or above 1.0. Without that, a borrower that is not listed has
+   * lost this debt or this collateral (F3).
+   */
+  healthy: boolean;
   /**
    * The borrower is listed but its liquidation limit cannot be computed now (a price or reserve
    * config read failed): the stale limit is not used, the action is disabled.
@@ -77,6 +84,8 @@ export function LiquidateModal({
   closeFactorBps,
   collateralLimited,
   liquidatable,
+  positionUnread = false,
+  healthy,
   limitUnavailable = false,
   onClose,
 }: LiquidateModalProps) {
@@ -84,6 +93,7 @@ export function LiquidateModal({
   const [notice, setNotice] = useState<string | null>(null);
   const readNow = useLuminaReader();
   const actionable = liquidatable && !limitUnavailable;
+  const pairGone = `the borrower's ${debtSymbol} debt or ${collateralSymbol} collateral is gone`;
   const { address } = useAccount();
   const pool = LUMINA.contracts.pool;
   const wallet = useWalletBalance(debtAsset);
@@ -117,7 +127,16 @@ export function LiquidateModal({
     // The modal stays open by the selected target: a healed borrower must not be sent to (review
     // U2 r1 #3), neither from the page's list nor from the chain right before the wallet prompt.
     if (!actionable) {
-      return stop("This borrower cannot be liquidated right now; nothing was sent.", "the borrower is no longer liquidatable");
+      return stop(
+        "This borrower cannot be liquidated right now; nothing was sent.",
+        liquidatable
+          ? "the liquidation limit could not be read"
+          : positionUnread
+            ? "the borrower's position could not be read"
+            : healthy
+              ? "the borrower is no longer liquidatable"
+              : pairGone,
+      );
     }
     const walletNow = await wallet.fetchNow();
     if (walletNow === undefined || walletNow < value) {
@@ -134,13 +153,11 @@ export function LiquidateModal({
     } catch {
       healthFactor = undefined;
     }
-    if (healthFactor === undefined || healthFactor >= HEALTH_FACTOR_LIQUIDATION_THRESHOLD) {
-      return stop(
-        healthFactor === undefined
-          ? "The borrower's health factor could not be read; nothing was sent."
-          : "The borrower's health factor is at or above 1.0 now; nothing was sent.",
-        "the borrower is no longer liquidatable",
-      );
+    if (healthFactor === undefined) {
+      return stop("The borrower's health factor could not be read; nothing was sent.", "the borrower's health factor could not be read");
+    }
+    if (healthFactor >= HEALTH_FACTOR_LIQUIDATION_THRESHOLD) {
+      return stop("The borrower's health factor is at or above 1.0 now; nothing was sent.", "the borrower is no longer liquidatable");
     }
     // The account, chain and inputs must still be the ones this follow-up started with.
     const stale = flow.stale();
@@ -241,7 +258,13 @@ export function LiquidateModal({
             </p>
           )}
           {!liquidatable && (
-            <TxNotice testId="not-liquidatable">This borrower is no longer liquidatable (health factor at or above 1.0).</TxNotice>
+            <TxNotice testId="not-liquidatable">
+              {positionUnread
+                ? "The borrower's position could not be read. Liquidating is disabled until it can."
+                : healthy
+                  ? "This borrower is no longer liquidatable (health factor at or above 1.0)."
+                  : `Nothing left to liquidate here: ${pairGone}.`}
+            </TxNotice>
           )}
           {liquidatable && limitUnavailable && (
             <TxNotice testId="limit-unavailable">

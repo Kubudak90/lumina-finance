@@ -12,7 +12,7 @@ import { LUMINA } from "@/lib/deployments";
 import { useLuminaWrite } from "@/hooks/chain";
 import { TxButton } from "@/components/common/TxButton";
 import { FreshnessStamp } from "@/components/common/FreshnessStamp";
-import { AmountField, TxDialog, TxForm, TxSuccess, useTxErrorToast, useTxSuccessToast } from "@/components/tx/TxShell";
+import { AmountField, PositionUnreadNotice, TxDialog, TxForm, TxSuccess, useTxErrorToast, useTxSuccessToast } from "@/components/tx/TxShell";
 import { CoreRiskSummary } from "@/components/tx/TxSummary";
 import { TxDetails } from "@/components/tx/TxDetails";
 import { CoreAfterState, previewCall } from "@/components/tx/AfterStates";
@@ -118,15 +118,18 @@ export function WithdrawModal({ asset, symbol, decimals, onClose }: WithdrawModa
               apyLabel="Supply APY"
               invalid={overSupplied ? "more than your supplied balance" : null}
               stamp={core.stamp}
+              unconfirmed={core.unconfirmed}
             />
           )}
+
+          {core.releaseBlocked && <PositionUnreadNotice blocked="withdrawing while in debt" />}
 
           <TxButton
             onClick={handleWithdraw}
             isPending={tx.isPending}
             isSimulating={tx.isSimulating}
             isConfirming={tx.isConfirming}
-            disabled={!address || supplied === undefined || effectiveAmount === 0n || overSupplied}
+            disabled={!address || supplied === undefined || effectiveAmount === 0n || overSupplied || core.releaseBlocked}
           >
             Withdraw {symbol}
           </TxButton>

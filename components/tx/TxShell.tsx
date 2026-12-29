@@ -165,6 +165,11 @@ export function AmountField({
   );
 }
 
+/** Why an action that raises the risk waits: the latest read of the core position got no answer. */
+export function PositionUnreadNotice({ blocked }: { blocked: string }) {
+  return <TxNotice testId="position-unread">Your position could not be read just now; {blocked} is disabled until it can.</TxNotice>;
+}
+
 /** A small amber note (re-check aborts, blocked actions). */
 export function TxNotice({ children, testId }: { children: ReactNode; testId?: string }) {
   return (

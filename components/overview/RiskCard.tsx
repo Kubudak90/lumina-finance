@@ -47,7 +47,7 @@ export function RiskCard({ risk }: { risk: RiskSummary }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="min-w-0 space-y-2" data-testid="risk-core">
           <div className="text-[10px] font-mono uppercase tracking-wider text-accent">Core pool</div>
-          <HealthFactorBar healthFactor={core.healthFactor} />
+          <HealthFactorBar healthFactor={core.healthFactor} unconfirmed={core.unconfirmed} />
           <div className="text-xs font-mono text-muted-foreground">
             Liquidation price: <span className="text-foreground">{formatLiquidationPrice(core.liquidationPrice, "USD")}</span>
           </div>
@@ -62,13 +62,15 @@ export function RiskCard({ risk }: { risk: RiskSummary }) {
             <Skeleton className="h-12 w-full" data-testid="risk-isolated-loading" />
           ) : isolated.kind === "none" ? (
             <p className="text-xs text-muted-foreground">No isolated borrow or collateral positions.</p>
+          ) : isolated.kind === "unconfirmed" ? (
+            <p className="text-xs text-warning-strong">Could not read your isolated positions. This does not mean you have none.</p>
           ) : isolated.kind === "unknown" ? (
             <p className="text-xs text-warning-strong" data-testid="risk-isolated-unknown">
               {isolated.label}: position unavailable (the read failed), so its risk is unknown.
             </p>
           ) : (
             <>
-              <HealthFactorBar variant="ltv" ltv={isolated.row.ltv} maxLTV={isolated.row.maxLTV} />
+              <HealthFactorBar variant="ltv" ltv={isolated.row.ltv} maxLTV={isolated.row.maxLTV} unconfirmed={isolated.unconfirmed} />
               <div className="text-xs font-mono text-muted-foreground">
                 Liquidation price:{" "}
                 <span className="text-foreground">{formatLiquidationPrice(isolated.row.liquidationPrice, "USDC")}</span>

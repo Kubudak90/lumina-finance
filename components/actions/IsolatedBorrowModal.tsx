@@ -267,6 +267,7 @@ export function IsolatedBorrowModal({ pair, onClose }: { pair: `0x${string}`; on
                     : null
               }
               stamp={read.stamp}
+              unconfirmed={read.failed}
             />
           )}
 

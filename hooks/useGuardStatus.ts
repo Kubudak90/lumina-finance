@@ -13,6 +13,8 @@ export function useGuardStatus(): GuardStatus & { isLoading: boolean } {
     { policy: QUERY.prices },
   );
   const raw = resultAt<readonly [number, number]>(query.results, 0);
-  const status = describeGuardStatus(raw?.[0], raw?.[1] ?? 0, LUMINA.guard);
+  const last = describeGuardStatus(raw?.[0], raw?.[1] ?? 0, LUMINA.guard);
+  // An old "OK" opens nothing: the guard may have tripped since. An old reason to block still explains.
+  const status = query.unconfirmed && last.borrowAllowed ? describeGuardStatus(undefined, 0, LUMINA.guard) : last;
   return { ...status, isLoading: query.isLoading };
 }

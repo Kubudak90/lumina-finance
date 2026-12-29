@@ -69,9 +69,13 @@ export function useUserIsolatedPositions(): {
   conversionStamp: BlockStamp | undefined;
   pairsStamp: BlockStamp | undefined;
   isLoading: boolean;
+  /** The latest snapshot read got no answer: the list is older, and an old "none" may not hold any more. */
+  unconfirmed: boolean;
+  /** As `unconfirmed`, for any read behind the amounts and the LTV: shares, conversions, pair price. */
+  valuesUnconfirmed: boolean;
 } {
   const { address } = useAccount();
-  const { pairs, stamp: pairsStamp, isLoading: pairsLoading } = useIsolatedPairs();
+  const { pairs, stamp: pairsStamp, isLoading: pairsLoading, unconfirmed: pairsUnconfirmed } = useIsolatedPairs();
 
   const snapshotCalls: ContractCall[] = useMemo(
     () =>
@@ -146,6 +150,8 @@ export function useUserIsolatedPositions(): {
     conversionStamp: readStamp(conversions.results),
     pairsStamp,
     isLoading: pairsLoading || (!!address && (snapshots.isLoading || conversions.isLoading)),
+    unconfirmed: !!address && snapshots.unconfirmed,
+    valuesUnconfirmed: !!address && (snapshots.unconfirmed || conversions.unconfirmed || pairsUnconfirmed),
   };
 }
 

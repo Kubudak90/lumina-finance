@@ -1,8 +1,8 @@
 /**
  * Replaced transaction classification and receipt resolution (N-FE-02 / F8).
  *
- * viem's `waitForTransactionReceipt` resolves with the replacement transaction's receipt whenever
- * the same (from, nonce) mines under another hash — whether the user sped up the same call
+ * The receipt read for a sent transaction (lib/minedTx.ts) is the replacement's whenever the same
+ * (from, nonce) mines under another hash — whether the user sped up the same call
  * (`repriced`), cancelled it with a 0-value self-transfer (`cancelled`), or overwrote it with
  * different calldata (`replaced`). Only a verified same-call `repriced` replacement counts as
  * success; cancellations are surfaced as cancelled, and changed-calldata or unverified
@@ -94,7 +94,7 @@ const sameHex = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 /**
- * Classifies a viem `onReplaced` event, independently checking target, value and calldata against
+ * Classifies a replacement found by lib/minedTx.ts, independently checking target, value and calldata against
  * the original transaction (and against `expectedCall` when available).
  */
 export function classifyReplacement(

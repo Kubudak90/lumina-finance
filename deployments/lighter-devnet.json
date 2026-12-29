@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "environment": "lighter-devnet",
   "chainId": 19529,
-  "status": "template",
-  "notes": "Template from S6: every deployed address and codehash is null until the S4c (core + oracle) and S5c (isolated) deploy scripts fill them; they set status to \"deployed\" once complete. Schema: deployments/README.md.",
+  "status": "deployed",
+  "notes": "Live working manifest (lumina-monorepo harness/deploy): deployments/lighter-devnet.template.json plus deployments/lighter-devnet.inputs.json, the \"live\" signer set. The deploy fills every null field and sets status to \"deployed\".",
   "rpcEnv": "LIGHTER_DEVNET_RPC_URL",
   "nativeCurrency": {
     "name": "Ether",
@@ -12,19 +12,19 @@
   },
   "blockTime": 1000,
   "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
-  "explorer": null,
-  "deploymentBlock": null,
+  "explorer": "https://evm-explorer.devnet.lighterevm.axiom.xyz",
+  "deploymentBlock": 442333,
   "sourceCommits": {
-    "lumina-core": null,
-    "lumina-isolated": null,
-    "lumina-oracle": null
+    "lumina-core": "230d3fc8791a27f30ae98df208663b92dc31cba8",
+    "lumina-isolated": "f0b120bd52f3409d1fd59ccf2383d865aad58b16",
+    "lumina-oracle": "3a2d9c9580cefe05e8b1f47948ffa556e84744dd"
   },
-  "deployer": "0x8B524a320Bf6e6BEAa793fa34ACB5EC3b2f23cE8",
+  "deployer": "0xed37B7fc534Cc93D4195b4F11ADc5C14237cd287",
   "compromised": [
     "0xf9D448615e4217b20fdC07A69Cc292cF4B71E512"
   ],
   "safe": {
-    "address": null,
+    "address": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
     "owners": [
       "0x8ebE0590F24D8b89E887aE2f21008dD1efbe4C37",
       "0xF244919d74392A625f295e280ab90c54B11B4012",
@@ -32,8 +32,8 @@
     ],
     "threshold": 2,
     "version": "1.3.0",
-    "singleton": null,
-    "fallbackHandler": null
+    "singleton": "0xfb1bffC9d739B8D520DaF37dF666da4C687191EA",
+    "fallbackHandler": "0x017062a1dE2FE6b99BE3d9d37841FeD19F573804"
   },
   "bots": {
     "keeper": "0xDA19711321966B59d52c6ad44675EAA061248aB6",
@@ -43,368 +43,578 @@
     "WETH": {
       "address": "0x660000000000000000000000000000000000000c",
       "decimals": 18,
-      "codehash": null
+      "codehash": "0x779bbf2a738ef09d961c945116197e2ac764c1b39304b2b4418cd4e42668b173"
     },
     "USDC": {
-      "address": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+      "address": "0x53364C499376d259a9C4332255CBFaF3ea14d678",
       "decimals": 6,
-      "codehash": null
+      "codehash": "0x3c52b542eaa2453a74ccd03d13ea07111ecd74cb6a228356251761fe3a3e66b2"
     }
   },
   "contracts": {
     "poolAddressesProvider": {
-      "address": null,
+      "address": "0x05E180FB4fa700D642a94F5BDD0a1Ee93BCD3F6a",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/PoolAddressesProvider.sol/PoolAddressesProvider.json",
         "contractName": "PoolAddressesProvider"
       },
-      "codehash": null
+      "codehash": "0xdabec01ff02f2b5983c5095b31963c19e108624289f9614e0aaf33bbbcbbf0f6"
     },
     "aclManager": {
-      "address": null,
+      "address": "0xd16732d446c1e071506616Cb30C0AfA652b807fb",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/ACLManager.sol/ACLManager.json",
         "contractName": "ACLManager"
       },
-      "codehash": null
+      "codehash": "0xac1862c859925120e0dddce8870a7c1ff87165acf513cfaa06aa447aedebbb45"
     },
     "pool": {
-      "address": null,
+      "address": "0x38186122c0e47857B6F35163d8A0198C86181E66",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
         "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
       },
-      "codehash": null,
+      "codehash": "0x7512b9e18416246f7e768c600566dd258eaa73888a5325ccb5fef4409474a5ae",
       "implementation": {
-        "address": null,
+        "address": "0xf8871eB684Be96f86cAaC52ce846bA0a97b1907a",
         "artifact": {
           "repo": "lumina-core",
           "path": "out/PoolInstance.sol/PoolInstance.json",
           "contractName": "PoolInstance"
         },
-        "codehash": null,
+        "codehash": "0x4e3c17e6428171cc3dbdca1f55bcae256c65cc323ddecee62d09f1b97c9502f0",
         "libraries": {
-          "src/contracts/protocol/libraries/logic/BorrowLogic.sol:BorrowLogic": null,
-          "src/contracts/protocol/libraries/logic/BridgeLogic.sol:BridgeLogic": null,
-          "src/contracts/protocol/libraries/logic/EModeLogic.sol:EModeLogic": null,
-          "src/contracts/protocol/libraries/logic/FlashLoanLogic.sol:FlashLoanLogic": null,
-          "src/contracts/protocol/libraries/logic/LiquidationLogic.sol:LiquidationLogic": null,
-          "src/contracts/protocol/libraries/logic/PoolLogic.sol:PoolLogic": null,
-          "src/contracts/protocol/libraries/logic/SupplyLogic.sol:SupplyLogic": null
+          "src/contracts/protocol/libraries/logic/BorrowLogic.sol:BorrowLogic": "0x4c52FE2162200bf26c314d7bbd8611699139d553",
+          "src/contracts/protocol/libraries/logic/BridgeLogic.sol:BridgeLogic": "0x97dCbFaE5372A63128F141E8C0BC2c871Ca5F604",
+          "src/contracts/protocol/libraries/logic/EModeLogic.sol:EModeLogic": "0x88F864670De467aA73CD45325F9652C578C8AB85",
+          "src/contracts/protocol/libraries/logic/FlashLoanLogic.sol:FlashLoanLogic": "0xb32381feFFF45eE9F47fD2f2cF83C832637d6EF0",
+          "src/contracts/protocol/libraries/logic/LiquidationLogic.sol:LiquidationLogic": "0x80d16970B31243Fe67DaB028115f3E4c3E3510Ad",
+          "src/contracts/protocol/libraries/logic/PoolLogic.sol:PoolLogic": "0xA58FB47bE9074828215A173564C0CD10f6F249bf",
+          "src/contracts/protocol/libraries/logic/SupplyLogic.sol:SupplyLogic": "0x2b22E425C1322fbA0DbF17bb1dA25d71811EE7ba"
         }
       }
     },
     "poolConfigurator": {
-      "address": null,
+      "address": "0xE60078A1d5A46533ae87470F5d6a301e2D2DE738",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
         "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
       },
-      "codehash": null,
+      "codehash": "0x7512b9e18416246f7e768c600566dd258eaa73888a5325ccb5fef4409474a5ae",
       "implementation": {
-        "address": null,
+        "address": "0x045D0d32EBa3062c775dCEB5D578E206183A9d22",
         "artifact": {
           "repo": "lumina-core",
           "path": "out/PoolConfiguratorInstance.sol/PoolConfiguratorInstance.json",
           "contractName": "PoolConfiguratorInstance"
         },
-        "codehash": null,
+        "codehash": "0xbe5860b0f6602daf3ebe90775b7a19507139bd5866bda59a34116460b5562f27",
         "libraries": {
-          "src/contracts/protocol/libraries/logic/ConfiguratorLogic.sol:ConfiguratorLogic": null
+          "src/contracts/protocol/libraries/logic/ConfiguratorLogic.sol:ConfiguratorLogic": "0x3a593A622754ed9572599D33Aad6D799B0899Fae"
         }
       }
     },
     "aaveOracle": {
-      "address": null,
+      "address": "0x8F4cE4ed2A430FaA79396CCCd6E8078F173d6f80",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/AaveOracle.sol/AaveOracle.json",
         "contractName": "AaveOracle"
       },
-      "codehash": null
+      "codehash": "0xc25ff4a074f0ed551abe3fdcd2ec4232cc0ef726ca62c58bcc3f1ab0b4c76e5d"
     },
     "poolDataProvider": {
-      "address": null,
+      "address": "0xb5A88903e7D7EA8F93dBFbf4253b882e84de3B8a",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/AaveProtocolDataProvider.sol/AaveProtocolDataProvider.json",
         "contractName": "AaveProtocolDataProvider"
       },
-      "codehash": null
+      "codehash": "0x1cdfc03d26566526c1072959993aba1b1885bf775c436b018d1a95de518999bc"
     },
     "reserveInterestRateStrategy": {
-      "address": null,
+      "address": "0xB35b9F6d919559BB01DB77d192FA9dBDcd2c2CD0",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/DefaultReserveInterestRateStrategyV2.sol/DefaultReserveInterestRateStrategyV2.json",
         "contractName": "DefaultReserveInterestRateStrategyV2"
       },
-      "codehash": null
+      "codehash": "0xe437ed2573d7aaa1642f0c68a1446bcbbc07655fa30b649204eb877baabf3790"
     },
     "executor": {
-      "address": null,
+      "address": "0xec22CbfBd6d71578f53010D9c5cc97d4d99808Da",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/Executor.sol/Executor.json",
         "contractName": "Executor"
       },
-      "codehash": null
+      "codehash": "0x288d71f5d575a4dded5790d32c03541b26a1c241e17f1c38124e32141ba3396f"
     },
     "aTokenWETH": {
-      "address": null,
+      "address": "0x934Cc7E0b41A4EE00B7899B424AEAC028d9489B5",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
         "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
       },
-      "codehash": null,
+      "codehash": "0x48bf79872402fdb9d736b8ee5db85c81275253a76aa85aa79fde3d32ece0aac9",
       "implementation": {
-        "address": null,
+        "address": "0xAaaB708AB4aa090f9bd1da2d5702562df6daCB8C",
         "artifact": {
           "repo": "lumina-core",
           "path": "out/ATokenInstance.sol/ATokenInstance.json",
           "contractName": "ATokenInstance"
         },
-        "codehash": null
+        "codehash": "0x07390c7da01f84ca8cad121ad7f357f24fcce5fc85677b40bc48063b00e19187"
       }
     },
     "variableDebtTokenWETH": {
-      "address": null,
+      "address": "0x0718bF5D687Ec7fA15438c1AEEdc13535AcEF249",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
         "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
       },
-      "codehash": null,
+      "codehash": "0x48bf79872402fdb9d736b8ee5db85c81275253a76aa85aa79fde3d32ece0aac9",
       "implementation": {
-        "address": null,
+        "address": "0x61406066f18253E02e244f51b879C774dC499605",
         "artifact": {
           "repo": "lumina-core",
           "path": "out/VariableDebtTokenInstance.sol/VariableDebtTokenInstance.json",
           "contractName": "VariableDebtTokenInstance"
         },
-        "codehash": null
+        "codehash": "0xfe2ef0bfafd95101ea9f67efe2d988e8caeef9cd45317bad80126f7e9029794f"
       }
     },
     "aTokenUSDC": {
-      "address": null,
+      "address": "0xC2C6583E116de1DA564522AB48BA6aEa9c619E90",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
         "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
       },
-      "codehash": null,
+      "codehash": "0x48bf79872402fdb9d736b8ee5db85c81275253a76aa85aa79fde3d32ece0aac9",
       "implementation": {
-        "address": null,
+        "address": "0xAaaB708AB4aa090f9bd1da2d5702562df6daCB8C",
         "artifact": {
           "repo": "lumina-core",
           "path": "out/ATokenInstance.sol/ATokenInstance.json",
           "contractName": "ATokenInstance"
         },
-        "codehash": null
+        "codehash": "0x07390c7da01f84ca8cad121ad7f357f24fcce5fc85677b40bc48063b00e19187"
       }
     },
     "variableDebtTokenUSDC": {
-      "address": null,
+      "address": "0xE4eC9B283F444e5BA62bB5570E6f4f222CC59B92",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
         "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
       },
-      "codehash": null,
+      "codehash": "0x48bf79872402fdb9d736b8ee5db85c81275253a76aa85aa79fde3d32ece0aac9",
       "implementation": {
-        "address": null,
+        "address": "0x61406066f18253E02e244f51b879C774dC499605",
         "artifact": {
           "repo": "lumina-core",
           "path": "out/VariableDebtTokenInstance.sol/VariableDebtTokenInstance.json",
           "contractName": "VariableDebtTokenInstance"
         },
-        "codehash": null
+        "codehash": "0xfe2ef0bfafd95101ea9f67efe2d988e8caeef9cd45317bad80126f7e9029794f"
       }
     },
     "borrowLogic": {
-      "address": null,
+      "address": "0x4c52FE2162200bf26c314d7bbd8611699139d553",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/BorrowLogic.sol/BorrowLogic.json",
         "contractName": "BorrowLogic"
       },
-      "codehash": null
+      "codehash": "0x73463345ed5f7259f694d0a5c902e76e825e91ee31ddd4468faf3c1437cfb9b6"
     },
     "bridgeLogic": {
-      "address": null,
+      "address": "0x97dCbFaE5372A63128F141E8C0BC2c871Ca5F604",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/BridgeLogic.sol/BridgeLogic.json",
         "contractName": "BridgeLogic"
       },
-      "codehash": null
+      "codehash": "0xee6b167650f2c26ef8745c81222ec4a68efd4c34358be1c2c3461657f495a88c"
     },
     "eModeLogic": {
-      "address": null,
+      "address": "0x88F864670De467aA73CD45325F9652C578C8AB85",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/EModeLogic.sol/EModeLogic.json",
         "contractName": "EModeLogic"
       },
-      "codehash": null
+      "codehash": "0xf29266cdd47cb72b07ae825d753ba1b2da98427e2904b14a35703bab8f86b423"
     },
     "flashLoanLogic": {
-      "address": null,
+      "address": "0xb32381feFFF45eE9F47fD2f2cF83C832637d6EF0",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/FlashLoanLogic.sol/FlashLoanLogic.json",
         "contractName": "FlashLoanLogic"
       },
-      "codehash": null
+      "codehash": "0x074dcc59aa6e687d86b0f621e2de4f42b26d8626e3fbf3540db8080780f2ecce",
+      "libraries": {
+        "src/contracts/protocol/libraries/logic/BorrowLogic.sol:BorrowLogic": "0x4c52FE2162200bf26c314d7bbd8611699139d553"
+      }
     },
     "liquidationLogic": {
-      "address": null,
+      "address": "0x80d16970B31243Fe67DaB028115f3E4c3E3510Ad",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/LiquidationLogic.sol/LiquidationLogic.json",
         "contractName": "LiquidationLogic"
       },
-      "codehash": null
+      "codehash": "0x9fe9d043a9738a789c64aff1da9711da614e913f609d34c0f4fdc9a1875d917f"
     },
     "poolLogic": {
-      "address": null,
+      "address": "0xA58FB47bE9074828215A173564C0CD10f6F249bf",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/PoolLogic.sol/PoolLogic.json",
         "contractName": "PoolLogic"
       },
-      "codehash": null
+      "codehash": "0xed6502f8d4b692e983d45e21bda3073d6a7ac8a0942c22032177ac9fc85075c2"
     },
     "supplyLogic": {
-      "address": null,
+      "address": "0x2b22E425C1322fbA0DbF17bb1dA25d71811EE7ba",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/SupplyLogic.sol/SupplyLogic.json",
         "contractName": "SupplyLogic"
       },
-      "codehash": null
+      "codehash": "0x35756402e76f787cc1cfe47a3f6843b0c754c69f6afb29e4f880e4bc8a382e5d"
     },
     "configuratorLogic": {
-      "address": null,
+      "address": "0x3a593A622754ed9572599D33Aad6D799B0899Fae",
       "artifact": {
         "repo": "lumina-core",
         "path": "out/ConfiguratorLogic.sol/ConfiguratorLogic.json",
         "contractName": "ConfiguratorLogic"
       },
-      "codehash": null
+      "codehash": "0x0c922cf725441708d98c202841860589ba08cc1f1287b6399091333ad8552344"
     },
     "priceGuard": {
-      "address": null,
+      "address": "0xAc81CD7460F59A408C9dAcA895914Dc4Cb395ea3",
       "artifact": {
         "repo": "lumina-oracle",
         "path": "artifacts/contracts/lighter/LuminaPriceGuard.sol/LuminaPriceGuard.json",
         "contractName": "LuminaPriceGuard"
       },
-      "codehash": null
+      "codehash": "0xf1a438af4ccd3c0da3a34f2d28ff754c51cf530bcedaceb0ed73163201e07d42"
     },
     "ethPriceSource": {
-      "address": null,
+      "address": "0x8D4F42d10724f3DE03833dd99607cc62C4d0C104",
       "artifact": {
         "repo": "lumina-oracle",
         "path": "artifacts/contracts/lighter/LighterCorePriceSource.sol/LighterCorePriceSource.json",
         "contractName": "LighterCorePriceSource"
       },
-      "codehash": null
+      "codehash": "0x9e88d4ace9d503b376bba0c31c82e716394df555be35c32d682c34e4ccb9d3cb"
     },
     "usdcPriceSource": {
-      "address": null,
+      "address": "0x33BEB7C97de302c5B73670F947E945c533a277F2",
       "artifact": {
         "repo": "lumina-oracle",
         "path": "artifacts/contracts/lighter/FixedPriceSource.sol/FixedPriceSource.json",
         "contractName": "FixedPriceSource"
       },
-      "codehash": null
+      "codehash": "0xe8f25f9a53fc63b24cc91dbe629235533a67988a43d47290a8537fc0987f69cc"
     },
     "dualOracleUsdcWeth": {
-      "address": null,
+      "address": "0x5Cde5bbF8DE36913a61971746c1dA38086aFc4E7",
       "artifact": {
         "repo": "lumina-oracle",
         "path": "artifacts/contracts/lighter/LighterDualOracle.sol/LighterDualOracle.json",
         "contractName": "LighterDualOracle"
       },
-      "codehash": null
+      "codehash": "0x630ec91c8e0dacbc736ed2cb398edca427305fa165d33fadcae8e18684e5233b"
     },
     "dualOracleWethUsdc": {
-      "address": null,
+      "address": "0xeAb20eF0068758017f4E0DB5414969511808A8ab",
       "artifact": {
         "repo": "lumina-oracle",
         "path": "artifacts/contracts/lighter/LighterDualOracle.sol/LighterDualOracle.json",
         "contractName": "LighterDualOracle"
       },
-      "codehash": null
+      "codehash": "0x96cf1018ae9ff1eacb16d375a9a8b1677b4b849e5bd57047fb47ced2343fd0fb"
     },
     "isolatedTimelock": {
-      "address": null,
+      "address": "0xfE2ef345061e10D54Ed4EF9113bd9Bf4f7c6E44d",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/utils/Timelock.sol/Timelock.json",
         "contractName": "Timelock"
       },
-      "codehash": null
+      "codehash": "0x216bc319b91e6ad34550c17b6395f7c1ae0acf9ba09d898916b55f94c9807033"
     },
     "isolatedWhitelist": {
-      "address": null,
+      "address": "0x88304108334De73D7074436bf3EeB5c2d349816B",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/LightlendWhitelist.sol/LightlendWhitelist.json",
         "contractName": "LightlendWhitelist"
       },
-      "codehash": null
+      "codehash": "0xe9bc4d683bd07dd82f9c141d9a149dc8079ebff756138debfe38d25d34c64618"
     },
     "isolatedRegistry": {
-      "address": null,
+      "address": "0x5da18443fc7c06bc9Cf09100badAd7C4b2d175f5",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/LightlendPairRegistry.sol/LightlendPairRegistry.json",
         "contractName": "LightlendPairRegistry"
       },
-      "codehash": null
+      "codehash": "0xf53728f5830d465e3a291166385dc3ad98649f4eb22503995dc2de4c490b68be"
     },
     "isolatedDeployer": {
-      "address": null,
+      "address": "0xC6F9fE212eADAA1012B7c31744c1370cdd7c0363",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/LightlendPairDeployer.sol/LightlendPairDeployer.json",
         "contractName": "LightlendPairDeployer"
       },
-      "codehash": null
+      "codehash": "0x711f8ee23cf22e3a49e0c2d8ee6b2929b06637fc2ae8d2f4fbaf727c2b961fe9"
     },
     "isolatedRateCalculator": {
-      "address": null,
+      "address": "0xb35DcC7B9cf8FA210E1F39439109f6e79BF693Df",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/interest-rates/VariableInterestRate.sol/VariableInterestRate.json",
         "contractName": "VariableInterestRate"
       },
-      "codehash": null
+      "codehash": "0xe7888ac74f06cca32724407a7c3a88ae47b3b4fe1caf436c005e4128d261c867"
     },
     "pairUsdcWeth": {
-      "address": null,
+      "address": "0xDBD1b6dC15DCf9A2075FdCbB472cB038a601515F",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/LightlendPair.sol/LightlendPair.json",
         "contractName": "LightlendPair"
       },
-      "codehash": null
+      "codehash": "0xe6206b8178b8e8cc00c66e789396f4f7e786e27a2f28044e6ca61dfe64c562b6"
     },
     "pairWethUsdc": {
-      "address": null,
+      "address": "0x397D0CabF8c3Ed904B85C31255AB05f411839E79",
       "artifact": {
         "repo": "lumina-isolated",
         "path": "artifacts/contracts/LightlendPair.sol/LightlendPair.json",
         "contractName": "LightlendPair"
       },
-      "codehash": null
+      "codehash": "0xcf8aebda57496bc07dc760c7e6ea7abb7a4ad909c302471a85af801406cf1ecd"
+    },
+    "poolAddressesProviderRegistry": {
+      "address": "0x14376Cdd9b345373d137107ddd66B9Fd3e2b882b",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/PoolAddressesProviderRegistry.sol/PoolAddressesProviderRegistry.json",
+        "contractName": "PoolAddressesProviderRegistry"
+      },
+      "codehash": "0x8995b9136af0c487dd17c9c01298808fbdac9f1a4a542f265f96a6cf1e802424"
+    },
+    "rewardsController": {
+      "address": "0x21b477b381b4DD4f3ca1dEf83d09CD119713c0Ed",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/InitializableImmutableAdminUpgradeabilityProxy.sol/InitializableImmutableAdminUpgradeabilityProxy.json",
+        "contractName": "InitializableImmutableAdminUpgradeabilityProxy"
+      },
+      "codehash": "0x7512b9e18416246f7e768c600566dd258eaa73888a5325ccb5fef4409474a5ae",
+      "implementation": {
+        "address": "0xeAFAc2fF76bC2F40D8AB203a4CD0f129e77d7741",
+        "artifact": {
+          "repo": "lumina-core",
+          "path": "out/RewardsController.sol/RewardsController.json",
+          "contractName": "RewardsController"
+        },
+        "codehash": "0xf6092f18eaea5ec2602eb32e66db58d0df24c68c875f1195bc92403fa094b234"
+      }
+    },
+    "emissionManager": {
+      "address": "0x548f9c5f42c7c26eDAD826F9538eCFE909586776",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/EmissionManager.sol/EmissionManager.json",
+        "contractName": "EmissionManager"
+      },
+      "codehash": "0x2f54bab7c51f08aede124f60a4aacf36dfdad1cdb8f58c79626be7b7cb888a32"
+    },
+    "proxyAdmin": {
+      "address": "0x5cdA5bfD6b1F574cEB669D971cE9911Aa5C3F626",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/ProxyAdmin.sol/ProxyAdmin.json",
+        "contractName": "ProxyAdmin"
+      },
+      "codehash": "0x535842c83d1c53747f1a930efec4a318dd66e3d2df565b659db94e648adf1435"
+    },
+    "wrappedTokenGateway": {
+      "address": "0x9631FC030F88AD9fa48184bdcD50fb8F6D958E8c",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/WrappedTokenGatewayV3.sol/WrappedTokenGatewayV3.json",
+        "contractName": "WrappedTokenGatewayV3"
+      },
+      "codehash": "0xcbe7fe5160bbbbbde3ef03c9190e03718cd4fc024ec09e403f29d5e36385024d"
+    },
+    "uiPoolDataProvider": {
+      "address": "0x2DDa06FcFDd9E3a26233F546F1c13A95D052361a",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/UiPoolDataProviderV3.sol/UiPoolDataProviderV3.json",
+        "contractName": "UiPoolDataProviderV3"
+      },
+      "codehash": "0xd5a3f319d23f8bc47dff82f28ec9499269484d74c28d16ee8040c16938278b42"
+    },
+    "uiIncentiveDataProvider": {
+      "address": "0xcc9116d1173d5B811FadC3B94853Fd28eCB47236",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/UiIncentiveDataProviderV3.sol/UiIncentiveDataProviderV3.json",
+        "contractName": "UiIncentiveDataProviderV3"
+      },
+      "codehash": "0x20d3d37546e7a835e4051e367cb451bfac54a366c0b8755366b903f4a18256f6"
+    },
+    "walletBalanceProvider": {
+      "address": "0x2BE61E5eE49bc747e6c7d9776b474e9BefD5F68c",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/WalletBalanceProvider.sol/WalletBalanceProvider.json",
+        "contractName": "WalletBalanceProvider"
+      },
+      "codehash": "0x07c371fca774f95be4960aaf7e2bfb172163890e6730d7f5cbe4316f9f5aa258"
+    },
+    "configEngine": {
+      "address": "0xAA79f70B2fd820ecF9cA8054dbcE01292361f5Bd",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/AaveV3ConfigEngine.sol/AaveV3ConfigEngine.json",
+        "contractName": "AaveV3ConfigEngine"
+      },
+      "codehash": "0x951156e18bb9e28ed379bd1bcba4ad35438f6a6e8cdccf78a48f1f7b0846081b"
+    },
+    "listingEngine": {
+      "address": "0x99DFfBA6E4A2277DEd56Bef05BaB45099aa60676",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/ListingEngine.sol/ListingEngine.json",
+        "contractName": "ListingEngine"
+      },
+      "codehash": "0xe54d7d8cdf9c306b2597eead470bdf996b8976421f3f01d81a5125b3e73a5b3b"
+    },
+    "eModeEngine": {
+      "address": "0xb12FF1Ad94a1fe3f185d5F1AB9e8c4Ded6aDDf01",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/EModeEngine.sol/EModeEngine.json",
+        "contractName": "EModeEngine"
+      },
+      "codehash": "0x08532f88108ba040056ec4268f425850b6ec88472ef9779e26bfb3fb1d65493e"
+    },
+    "borrowEngine": {
+      "address": "0x12CED8E5B949a51Cd6F181D2cBF731F8B6172af9",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/BorrowEngine.sol/BorrowEngine.json",
+        "contractName": "BorrowEngine"
+      },
+      "codehash": "0x80fdfa2345cb8f537c0f9a5fc51e0ba5d37715c23bd13f6f61125bac500cbec4"
+    },
+    "collateralEngine": {
+      "address": "0xbD30cE704D2ABf8C5ebf02ea07aCBbB9EA36c4e1",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/CollateralEngine.sol/CollateralEngine.json",
+        "contractName": "CollateralEngine"
+      },
+      "codehash": "0x381e30dd64f0664481553f3585cf5d85784430cb8ad01b183fac3c4b4f9adc6f"
+    },
+    "priceFeedEngine": {
+      "address": "0x7F8c06dd5143b837B7D86be6f55876C608c0301c",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/PriceFeedEngine.sol/PriceFeedEngine.json",
+        "contractName": "PriceFeedEngine"
+      },
+      "codehash": "0xc0df07b222a01c1af997e38a31896576f61520e98704eec803c62e186aaf9f92"
+    },
+    "rateEngine": {
+      "address": "0x3e5F62265793a28bBdb0CF71CC04b18633461873",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/RateEngine.sol/RateEngine.json",
+        "contractName": "RateEngine"
+      },
+      "codehash": "0xc2a949d5b82c29ba574c72116f2a4a63fa60386f2280fec8fb896ff674ca0784"
+    },
+    "capsEngine": {
+      "address": "0x640C0066EeE6C428fF04C130FD4b9A3AA28258C9",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/CapsEngine.sol/CapsEngine.json",
+        "contractName": "CapsEngine"
+      },
+      "codehash": "0xaefb574a5c1b878b987a81cbbaae4a2794fc4fdde605c748efe931cdf7fdcb41"
+    },
+    "staticATokenFactory": {
+      "address": "0x29465773328b3712D0b1D24579804536d1ab06aB",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/TransparentUpgradeableProxy.sol/TransparentUpgradeableProxy.json",
+        "contractName": "TransparentUpgradeableProxy"
+      },
+      "codehash": "0x04f706ca68269d54489f082d1545955ec70d992bc1b08878db5ea2c1a188f4e9",
+      "implementation": {
+        "address": "0x4510812B34a502CcA7b71854bd8f252E62Ae2ECD",
+        "artifact": {
+          "repo": "lumina-core",
+          "path": "out/StataTokenFactory.sol/StataTokenFactory.json",
+          "contractName": "StataTokenFactory"
+        },
+        "codehash": "0x69905d470b370fa7f30f199eccfb24044901c1c9a660ef02dadebdb864eb3765"
+      }
+    },
+    "staticATokenImplementation": {
+      "address": "0x913931d77566DBb1796C4A512a91d44a2e0a289b",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/StataTokenV2.sol/StataTokenV2.json",
+        "contractName": "StataTokenV2"
+      },
+      "codehash": "0xe131b73270343786273c53155091ab26caaa295b8f2cea4bedefed1642544454"
+    },
+    "transparentProxyFactory": {
+      "address": "0x3CCF8371Ec1f34B267Ad687d1eB7538541262BA8",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/TransparentProxyFactory.sol/TransparentProxyFactory.json",
+        "contractName": "TransparentProxyFactory"
+      },
+      "codehash": "0x6897249749a7815cf28113f8dd57f455c5ed194c0666a7a33b3e8b8093ed8b08"
+    },
+    "marketSetupBatch": {
+      "address": "0x356Dbc6600b8Ec439759DFfF4e4773522E447E0d",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/AaveV3SetupBatch.sol/AaveV3SetupBatch.json",
+        "contractName": "AaveV3SetupBatch"
+      },
+      "codehash": "0x5d1a6c5ad7460e6e1b5dbff96a30a566126e16d517a8dd65fb03249468fa84d7"
+    },
+    "listingPayload": {
+      "address": "0x118790485BB4b5424C43FC455243d40f9D9d66B1",
+      "artifact": {
+        "repo": "lumina-core",
+        "path": "out/LighterListingPayload.sol/LighterListingPayload.json",
+        "contractName": "LighterListingPayload"
+      },
+      "codehash": "0x74b62d71ce21f923e3732dd65f7fa5bd0df01098741527f3e07cd533a902eb8b"
     }
   },
   "markets": {
@@ -412,17 +622,17 @@
       {
         "symbol": "WETH",
         "asset": "0x660000000000000000000000000000000000000c",
-        "aToken": null,
-        "variableDebtToken": null,
-        "priceSource": null,
+        "aToken": "0x934Cc7E0b41A4EE00B7899B424AEAC028d9489B5",
+        "variableDebtToken": "0x0718bF5D687Ec7fA15438c1AEEdc13535AcEF249",
+        "priceSource": "0x8D4F42d10724f3DE03833dd99607cc62C4d0C104",
         "ltvBps": 7500,
         "liquidationThresholdBps": 8000,
         "liquidationBonusBps": 500,
         "liquidationProtocolFeeBps": 1000,
         "reserveFactorBps": 1500,
         "debtCeiling": 0,
-        "supplyCap": null,
-        "borrowCap": null,
+        "supplyCap": 50,
+        "borrowCap": 25,
         "active": true,
         "frozen": false,
         "paused": false,
@@ -432,22 +642,22 @@
         "baseVariableBorrowRateBps": 0,
         "variableRateSlope1Bps": 300,
         "variableRateSlope2Bps": 8000,
-        "seedAmount": null
+        "seedAmount": "4000000000000000"
       },
       {
         "symbol": "USDC",
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
-        "aToken": null,
-        "variableDebtToken": null,
-        "priceSource": null,
+        "asset": "0x53364C499376d259a9C4332255CBFaF3ea14d678",
+        "aToken": "0xC2C6583E116de1DA564522AB48BA6aEa9c619E90",
+        "variableDebtToken": "0xE4eC9B283F444e5BA62bB5570E6f4f222CC59B92",
+        "priceSource": "0x33BEB7C97de302c5B73670F947E945c533a277F2",
         "ltvBps": 7500,
         "liquidationThresholdBps": 7800,
         "liquidationBonusBps": 500,
         "liquidationProtocolFeeBps": 1000,
         "reserveFactorBps": 1000,
         "debtCeiling": 0,
-        "supplyCap": null,
-        "borrowCap": null,
+        "supplyCap": 150000,
+        "borrowCap": 75000,
         "active": true,
         "frozen": false,
         "paused": false,
@@ -457,33 +667,75 @@
         "baseVariableBorrowRateBps": 0,
         "variableRateSlope1Bps": 500,
         "variableRateSlope2Bps": 6000,
-        "seedAmount": null
+        "seedAmount": "25000000"
       }
     ],
     "isolated": [
       {
         "name": "USDC/WETH",
-        "pair": null,
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "pair": "0xDBD1b6dC15DCf9A2075FdCbB472cB038a601515F",
+        "asset": "0x53364C499376d259a9C4332255CBFaF3ea14d678",
         "collateral": "0x660000000000000000000000000000000000000c",
         "maxLtvBps": 7500,
         "cleanLiquidationFeeBps": 500,
         "protocolLiquidationFeeShareBps": 1000,
-        "seedAmount": null,
-        "depositLimit": null,
-        "borrowLimit": null
+        "seedAmount": "25000000",
+        "depositLimit": "150000000000",
+        "borrowLimit": "75000000000",
+        "params": {
+          "dualOracle": "0x5Cde5bbF8DE36913a61971746c1dA38086aFc4E7",
+          "maxOracleDeviation1e5": 5000,
+          "dirtyLiquidationFeeBps": 450,
+          "rateCalculator": "0xb35DcC7B9cf8FA210E1F39439109f6e79BF693Df",
+          "initialFullUtilizationRatePerSec": "15844477705",
+          "seedHolder": "0xC6F9fE212eADAA1012B7c31744c1370cdd7c0363",
+          "seedShares": "25000000",
+          "creationTx": "0x2f20e344e40b2aa8c9c93c8e7aad7390fe9cc5a41d66eb1a4fcce542959dbeeb",
+          "rateCalculatorParams": {
+            "suffix": "Lighter devnet 0% | 25-100% full (start 50%) | vertex 80% @ 10% | target 70-85% | 2d",
+            "vertexUtilization1e5": 80000,
+            "vertexRatePercentOfDelta1e18": "100000000000000000",
+            "minTargetUtil1e5": 70000,
+            "maxTargetUtil1e5": 85000,
+            "zeroUtilRatePerSec": "0",
+            "minFullUtilRatePerSec": "7922238852",
+            "maxFullUtilRatePerSec": "31688955410",
+            "rateHalfLifeSec": 172800
+          }
+        }
       },
       {
         "name": "WETH/USDC",
-        "pair": null,
+        "pair": "0x397D0CabF8c3Ed904B85C31255AB05f411839E79",
         "asset": "0x660000000000000000000000000000000000000c",
-        "collateral": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "collateral": "0x53364C499376d259a9C4332255CBFaF3ea14d678",
         "maxLtvBps": 7500,
         "cleanLiquidationFeeBps": 500,
         "protocolLiquidationFeeShareBps": 1000,
-        "seedAmount": null,
-        "depositLimit": null,
-        "borrowLimit": null
+        "seedAmount": "4000000000000000",
+        "depositLimit": "50000000000000000000",
+        "borrowLimit": "25000000000000000000",
+        "params": {
+          "dualOracle": "0xeAb20eF0068758017f4E0DB5414969511808A8ab",
+          "maxOracleDeviation1e5": 5000,
+          "dirtyLiquidationFeeBps": 450,
+          "rateCalculator": "0xb35DcC7B9cf8FA210E1F39439109f6e79BF693Df",
+          "initialFullUtilizationRatePerSec": "15844477705",
+          "seedHolder": "0xC6F9fE212eADAA1012B7c31744c1370cdd7c0363",
+          "seedShares": "4000000000000000",
+          "creationTx": "0x56f98d56d61b5f8af41b2ee7869e826453bc253fbd6d45fc8f8d5f7f26dc4314",
+          "rateCalculatorParams": {
+            "suffix": "Lighter devnet 0% | 25-100% full (start 50%) | vertex 80% @ 10% | target 70-85% | 2d",
+            "vertexUtilization1e5": 80000,
+            "vertexRatePercentOfDelta1e18": "100000000000000000",
+            "minTargetUtil1e5": 70000,
+            "maxTargetUtil1e5": 85000,
+            "zeroUtilRatePerSec": "0",
+            "minFullUtilRatePerSec": "7922238852",
+            "maxFullUtilRatePerSec": "31688955410",
+            "rateHalfLifeSec": 172800
+          }
+        }
       }
     ]
   },
@@ -498,79 +750,79 @@
     },
     "coreSources": [
       {
-        "address": null,
+        "address": "0x8D4F42d10724f3DE03833dd99607cc62C4d0C104",
         "asset": "0x660000000000000000000000000000000000000c",
         "marketId": 0,
         "symbol": "ETH",
-        "priceDecimals": null,
-        "minPrice8": null,
-        "maxPrice8": null
+        "priceDecimals": 2,
+        "minPrice8": "10000000000",
+        "maxPrice8": "10000000000000"
       }
     ],
     "fixedSources": [
       {
-        "address": null,
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "address": "0x33BEB7C97de302c5B73670F947E945c533a277F2",
+        "asset": "0x53364C499376d259a9C4332255CBFaF3ea14d678",
         "symbol": "USD",
         "price8": "100000000"
       }
     ],
     "dualOracles": [
       {
-        "address": null,
-        "asset": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B",
+        "address": "0x5Cde5bbF8DE36913a61971746c1dA38086aFc4E7",
+        "asset": "0x53364C499376d259a9C4332255CBFaF3ea14d678",
         "collateral": "0x660000000000000000000000000000000000000c"
       },
       {
-        "address": null,
+        "address": "0xeAb20eF0068758017f4E0DB5414969511808A8ab",
         "asset": "0x660000000000000000000000000000000000000c",
-        "collateral": "0xf2A5728d366c6d0f764Af612cD47F3608E2B4d5B"
+        "collateral": "0x53364C499376d259a9C4332255CBFaF3ea14d678"
       }
     ]
   },
   "roles": {
     "core": {
-      "poolAddressesProviderOwner": null,
-      "aclAdmin": null,
+      "poolAddressesProviderOwner": "0xec22CbfBd6d71578f53010D9c5cc97d4d99808Da",
+      "aclAdmin": "0xec22CbfBd6d71578f53010D9c5cc97d4d99808Da",
       "acl": {
         "DEFAULT_ADMIN": [
-          null
+          "0xec22CbfBd6d71578f53010D9c5cc97d4d99808Da"
         ],
         "POOL_ADMIN": [
-          null
+          "0xec22CbfBd6d71578f53010D9c5cc97d4d99808Da"
         ],
         "EMERGENCY_ADMIN": [
-          null
+          "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820"
         ],
         "RISK_ADMIN": [
-          null,
-          null
+          "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+          "0xec22CbfBd6d71578f53010D9c5cc97d4d99808Da"
         ],
         "FLASH_BORROWER": [],
         "BRIDGE": [],
         "ASSET_LISTING_ADMIN": []
       },
-      "executorOwner": null,
+      "executorOwner": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
       "executorEmergencyEnabled": false,
       "executorDelaySec": 86400,
-      "treasury": null
+      "treasury": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820"
     },
     "guard": {
-      "guardian": null,
+      "guardian": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
       "keeper": "0xDA19711321966B59d52c6ad44675EAA061248aB6"
     },
     "isolated": {
-      "timelockAdmin": null,
+      "timelockAdmin": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
       "timelockDelaySec": 172800,
-      "deployerOwner": null,
-      "deployerCircuitBreaker": null,
-      "deployerComptroller": null,
-      "deployerTimelock": null,
-      "registryOwner": null,
-      "whitelistOwner": null,
-      "pairOwner": null,
-      "pairTimelock": null,
-      "pairCircuitBreaker": null
+      "deployerOwner": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+      "deployerCircuitBreaker": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+      "deployerComptroller": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+      "deployerTimelock": "0xfE2ef345061e10D54Ed4EF9113bd9Bf4f7c6E44d",
+      "registryOwner": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+      "whitelistOwner": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+      "pairOwner": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820",
+      "pairTimelock": "0xfE2ef345061e10D54Ed4EF9113bd9Bf4f7c6E44d",
+      "pairCircuitBreaker": "0xB60E5955a4915Ec4bd676Cfd1eD8Dd7a44728820"
     }
   }
 }

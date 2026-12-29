@@ -209,6 +209,11 @@ export function isDeployed(deployment: LuminaDeployment = LUMINA): boolean {
   return deployment.status === "deployed";
 }
 
+/** The market whose asset is the chain's own token, wrapped (WETH where the native token is ETH). */
+export function isWrappedNative(symbol: string, deployment: LuminaDeployment = LUMINA): boolean {
+  return symbol === `W${deployment.nativeCurrency.symbol}`;
+}
+
 export function getCoreMarketByAsset(asset: string, deployment: LuminaDeployment = LUMINA): CoreMarket | undefined {
   return deployment.coreMarkets.find((m) => sameAddress(m.asset, asset));
 }
