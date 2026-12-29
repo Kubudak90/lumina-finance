@@ -123,6 +123,7 @@ describe("CSP and anti-framing headers (FE-02)", () => {
     expect(lines[0]).toBe("/*");
     for (const { key, value } of securityHeaders({ rpcUrl })) expect(lines).toContain(`  ${key}: ${value}`);
     expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(2000);
+    expect(lines.join()).not.toMatch(/cache-control/i); // it would apply to 404s too
     expect(() => cloudflareHeadersFile({ rpcUrl: undefined })).toThrow(/RPC URL/);
   });
 });
