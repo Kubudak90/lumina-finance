@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WALLETCONNECT_CONNECT_SRC, buildCsp, rpcOrigin, securityHeaders } from "./csp.mjs";
+import { WALLETCONNECT_CONNECT_SRC, buildCsp, cloudflareHeadersFile, rpcOrigin, securityHeaders } from "./csp.mjs";
 import nextConfig from "../../next.config.mjs";
 
 function directive(csp: string, name: string): string[] {
@@ -115,5 +115,15 @@ describe("CSP and anti-framing headers (FE-02)", () => {
         "Cross-Origin-Opener-Policy",
       ]),
     );
+  });
+
+  it("is written for every path of the static site, within Cloudflare's line limit", () => {
+    const rpcUrl = "https://rpc.example/key";
+    const lines = cloudflareHeadersFile({ rpcUrl }).split("\n");
+    expect(lines[0]).toBe("/*");
+    for (const { key, value } of securityHeaders({ rpcUrl })) expect(lines).toContain(`  ${key}: ${value}`);
+    expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(2000);
+    expect(lines.join()).not.toMatch(/cache-control/i); // it would apply to 404s too
+    expect(() => cloudflareHeadersFile({ rpcUrl: undefined })).toThrow(/RPC URL/);
   });
 });

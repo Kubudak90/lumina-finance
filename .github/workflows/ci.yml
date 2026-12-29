@@ -32,4 +32,5 @@ jobs:
       - name: Production build
         env:
           NEXT_PUBLIC_WC_PROJECT_ID: "ci-placeholder"
-        run: npm run build
+          NEXT_PUBLIC_LIGHTER_DEVNET_RPC_URL: "https://rpc.example"
+        run: npm run build:site

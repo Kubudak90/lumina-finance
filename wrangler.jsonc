@@ -1,0 +1,17 @@
+// luminafinance.xyz on Cloudflare Workers: static files only, no script. Build with `npm run build:site`.
+// Same Worker name and domains as the maintenance page this replaces, so the DNS does not change.
+{
+  "name": "lumina-site",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "luminafinance.xyz", "custom_domain": true },
+    { "pattern": "www.luminafinance.xyz", "custom_domain": true }
+  ],
+  "observability": { "enabled": true }
+}

@@ -149,5 +149,14 @@ address and every transaction button is disabled ("Not deployed yet").
 
 ## Deployment
 
-Not deployed from here until the devnet deploy is verified (workflow step S12). The production site stays
-on the maintenance page until then.
+`luminafinance.xyz` is the Cloudflare Worker `lumina-site`: plain files from `out/`, no script
+(`wrangler.jsonc`). From a clean checkout, with both variables of "Configuration" set in the shell:
+
+```bash
+npm ci && npm run build:site
+npx wrangler dev            # check it locally
+npx wrangler deploy         # replaces the live site
+npx wrangler rollback       # back to the version before
+```
+
+`build:site` also writes `out/_headers`: static hosting does not run the `headers()` of `next.config.mjs`.
