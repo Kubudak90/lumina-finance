@@ -159,6 +159,9 @@ export function useLuminaReadContracts<
     queryKey: options.queryKey,
     queryKeyHashFn: hashFn,
     queryFn: async (context: Parameters<typeof options.queryFn>[0]) => assertAnswered(await options.queryFn(context)),
+    // Offline is a read without an answer: a paused poll would leave the old figures looking confirmed.
+    networkMode: "always",
+    refetchOnReconnect: true, // off by default with "always"
     enabled: rpc.status === "ok" && wanted,
   } as unknown as UseQueryOptions) as unknown as Result;
   // Without data react-query calls each new try "pending" again. Until it is answered the read stays a

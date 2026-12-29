@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, HttpRequestError, multicall3Abi, type Hex } from "viem";
 import { createConfig, custom, WagmiProvider } from "wagmi";
 import { ERC20_ABI } from "@/lib/abis";
@@ -40,6 +40,7 @@ import { luminaChain } from "@/lib/chains";
 async function answer({ method, params }: { method: string; params?: readonly unknown[] }): Promise<unknown> {
   const nth = (rpc.reads[method] = (rpc.reads[method] ?? 0) + 1);
   if (rpc.delay) await new Promise((r) => setTimeout(r, rpc.delay));
+  if (!onlineManager.isOnline()) throw new HttpRequestError({ url: "https://rpc.test" });
   if (rpc.refuse(method, nth)) throw new HttpRequestError({ url: "https://rpc.test", status: rpc.status });
   if (method === "eth_chainId") return rpc.chainId;
   if (method !== "eth_call") throw new Error(`unscripted ${method}`);
@@ -91,6 +92,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
 });
 
@@ -162,6 +164,23 @@ describe("a multicall the RPC does not answer (FE-LIVE-4)", () => {
     expect(rpc.reads.eth_call).toBe(2);
     expect(view.current.many).toMatchObject({ results: [{ result: 7n }], unconfirmed: true });
     expect(notice()).toMatch(/did not answer some requests/);
+  });
+});
+
+describe("the browser is offline", () => {
+  it("the next poll marks the old answers unconfirmed; back online they are read again at once", async () => {
+    const { view } = start();
+    await pass(100);
+    expect(view.current.many).toMatchObject({ results: [{ result: 7n }], unconfirmed: false });
+    act(() => onlineManager.setOnline(false));
+    await pass(17_000);
+    expect(view.current.many).toMatchObject({ results: [{ result: 7n }], unconfirmed: true });
+    expect(notice()).toMatch(/did not answer some requests/);
+    rpc.balance = 8n;
+    act(() => onlineManager.setOnline(true));
+    await pass(100); // well before the next poll
+    expect(view.current.many).toMatchObject({ results: [{ result: 8n }], unconfirmed: false });
+    expect(notice()).toBeUndefined();
   });
 });
 
